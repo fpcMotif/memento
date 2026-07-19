@@ -1,0 +1,27 @@
+# Binaries
+/memento
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test / coverage
+*.test
+*.out
+coverage.*
+
+# Go workspace
+go.work
+go.work.sum
+
+# Local data / build output (future persistence layer)
+/dist/
+*.db
+*.sqlite
+*.apkg
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
