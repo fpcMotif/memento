@@ -35,6 +35,7 @@ Two rules carry the identity: the greys are **violet-tinted, never neutral** (a 
 | `text` | primary reading | `#EDEAF5` | `#221B2B` | adaptive |
 | `dim` | labels, counts, help keys | `#8B85A0` | `#6E667F` | adaptive; violet-tinted |
 | `dimmer` | separators, disabled, ghosts | `#2A2438` | `#C9C2D6` | adaptive |
+| `track` | unfilled run of a progress rule | `#4A4160` | `#B3A9C4` | adaptive; **must stay visible** — see Progress bar |
 | `border-idle` | resting / unfocused border | `#2A2438` | `#C9C2D6` | adaptive |
 | `border-focus` | focused / hero border | `#FF5FAF` | `#FF5FAF` | = `accent` |
 | `grade-again` | grade 1 | `#FF5FAF` | `#FF5FAF` | hot; = `accent` |
@@ -319,9 +320,16 @@ hero := lipgloss.NewStyle().
 ### Progress bar
 
 ```
-████████░░░░░░░░  7/18
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7/18
 ```
-- Filled `█` in `accent`, empty `░` in `dimmer`. Width = `min(w/2, …)`. Optional `done/total` in `meta` trailing. Animates on answer (Motion §6).
+- **A thin rule, not a row of blocks.** Filled and unfilled use the *same* glyph `━`, differing only in colour — filled in `accent`, unfilled in `track`. The rule therefore keeps constant weight along its length and colour alone carries progress.
+- The unfilled run uses `track`, **not** `dimmer`. `dimmer` sits a hair off the terminal ground, which is correct for hairlines and wrong here: a track that vanishes turns a proportion back into a bare quantity, and the bar reads as a slab floating in space.
+- Width = the **outer** width of the element it describes, so the two are flush. On a bordered card that is the content width plus one column per border edge.
+- The `done/total` count is **part of the component**, not an optional trailing extra. A bar alone shows a proportion but not a position.
+- Rounding never misreports: any progress at all fills at least one cell, and anything short of completion leaves at least one cell unfilled. An off-by-one cell is a smaller lie than "not started" or "finished".
+- Animates on answer (Motion §6).
+
+> **Why not `█░`.** This component was first specified as filled `█` against `░` in `dimmer`, transcribed from the browser mockups where the bar is a rounded sliver a few pixels tall. On a character grid a cell is a whole line, so `█` lands at roughly four times the intended weight — it outshouted the formula it sat above — while `░` in `dimmer` disappeared into the background. **A design validated as pixels needs its weights re-chosen for the cell grid, not transcribed.** The palette translated cleanly; the geometry did not.
 
 ### Command palette (Crush-style fuzzy)
 

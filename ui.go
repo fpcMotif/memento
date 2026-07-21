@@ -23,7 +23,11 @@ var (
 	colorText   = lipgloss.Color("#EDEAF5")
 	colorDim    = lipgloss.Color("#8B85A0") // violet-tinted grey, never neutral
 	colorDimmer = lipgloss.Color("#2A2438")
-	colorHard   = lipgloss.Color("#8B85A0")
+	// colorTrack is the unfilled run of a progress rule. dimmer sits a hair off
+	// the terminal ground — right for hairlines, wrong here, because a track
+	// that vanishes turns a proportion back into a bare quantity.
+	colorTrack = lipgloss.Color("#4A4160")
+	colorHard  = lipgloss.Color("#8B85A0")
 )
 
 var (
@@ -88,29 +92,66 @@ func padToBottom(content string, targetHeight int) string {
 	return content + strings.Repeat("\n", pad)
 }
 
+// progressGlyph is a thin rule rather than a block. A terminal cell is a whole
+// line tall, so a full block renders several times heavier than the slim bar
+// this design intends — it reads as a slab and outshouts the formula it sits
+// above. Filled and unfilled use the same glyph and differ only in colour, so
+// the rule keeps constant weight along its length.
+const progressGlyph = "━"
+
+// progressFill returns how many of cells are filled at done/total.
+//
+// Rounding is deliberate at both ends: a session that has started never reads
+// as empty, and one that is unfinished never reads as complete. An off-by-one
+// cell is a smaller lie than either.
+//
+// Below two cells those two rules cannot both hold, and the tie goes to *not*
+// claiming completion: a one-cell rule reports empty until the session is
+// genuinely done.
+func progressFill(cells, done, total int) int {
+	if cells <= 0 {
+		return 0
+	}
+	if total <= 0 || done <= 0 {
+		return 0
+	}
+	if done >= total {
+		return cells
+	}
+
+	filled := int(float64(done) / float64(total) * float64(cells))
+	return min(max(filled, 1), cells-1)
+}
+
+// progressBar renders session progress as a rule of exactly width display
+// cells, including the trailing done/total count. The count is part of the
+// component because a bar alone shows a proportion but not a position.
 func progressBar(width, done, total int) string {
-	width = clampMin(width, 4)
+	width = clampMin(width, 8)
 	if total <= 0 {
 		total = 1
 	}
-	frac := float64(done) / float64(total)
-	if frac < 0 {
-		frac = 0
+	if done < 0 {
+		done = 0
 	}
-	if frac > 1 {
-		frac = 1
+	if done > total {
+		done = total
 	}
-	filled := int(frac * float64(width))
-	if filled < 0 {
-		filled = 0
+
+	label := fmt.Sprintf(" %d/%d", done, total)
+	cells := width - lipgloss.Width(label)
+	if cells < 1 {
+		// A long count in a narrow terminal can want more room than the whole
+		// component has. The rule is what must survive: dropping the count
+		// costs position but keeps proportion, whereas overflowing the declared
+		// width tears every layout composed around it.
+		label, cells = "", width
 	}
-	if filled > width {
-		filled = width
-	}
-	empty := width - filled
-	filledStr := lipgloss.NewStyle().Foreground(colorPink).Render(strings.Repeat("█", filled))
-	emptyStr := lipgloss.NewStyle().Foreground(colorDimmer).Render(strings.Repeat("░", empty))
-	return filledStr + emptyStr
+	filled := progressFill(cells, done, total)
+
+	return lipgloss.NewStyle().Foreground(colorPink).Render(strings.Repeat(progressGlyph, filled)) +
+		lipgloss.NewStyle().Foreground(colorTrack).Render(strings.Repeat(progressGlyph, cells-filled)) +
+		dimStyle.Render(label)
 }
 
 func deckCounts(d Deck, now time.Time) (due, newCount int) {
@@ -220,7 +261,6 @@ func renderReview(m model) string {
 func renderZen(m model, card srs.Card, front, back string, w, h int, deckName string) string {
 	stats := m.session.Stats()
 	totalCount := stats.Done + stats.Remaining
-	bar := progressBar(clampMin(w/2, 10), stats.Done, clampMin(totalCount, 1))
 
 	cardWidth := clampMin(w*2/3, 24)
 	textStyle := lipgloss.NewStyle().Width(clampMin(cardWidth-6, 10)).Align(lipgloss.Center)
@@ -241,6 +281,12 @@ func renderZen(m model, card srs.Card, front, back string, w, h int, deckName st
 		Width(cardWidth).
 		Align(lipgloss.Center).
 		Render(cardBody)
+
+	// The card is the composition anchor, so the rule spans exactly its width.
+	// Measuring the rendered box rather than recomputing it keeps the two flush
+	// without hard-coding how many columns a border and padding happen to add —
+	// change the card's chrome and the rule follows on its own.
+	bar := progressBar(lipgloss.Width(cardBox), stats.Done, clampMin(totalCount, 1))
 
 	parts := []string{header(deckName), "", bar, "", cardBox}
 	if m.side == sideAnswer {
@@ -330,8 +376,9 @@ func renderPreviewLines(preview [4]time.Duration) string {
 func renderTicker(m model, card srs.Card, front, back string, w, h int, deckName string) string {
 	stats := m.session.Stats()
 	totalCount := stats.Done + stats.Remaining
-	bar := progressBar(clampMin(w-20, 10), stats.Done, clampMin(totalCount, 1))
-	headerStrip := bar + "  " + dimStyle.Render(fmt.Sprintf("%d/%d", stats.Done, totalCount))
+	// Ticker is full-width, so its content width is the anchor. The count comes
+	// from the bar itself rather than being appended by each layout.
+	headerStrip := progressBar(clampMin(w-2, 12), stats.Done, clampMin(totalCount, 1))
 
 	divider := dimStyle.Render(strings.Repeat("━", clampMin(w-2, 10)))
 	qBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Bold(true).Render(front)
