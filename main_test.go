@@ -1,17 +1,56 @@
 package main
 
 import (
+	"os/exec"
 	"testing"
 	"time"
 
 	"memento/content"
+	"memento/render"
 	"memento/srs"
 )
+
+// testModel pins the render pipeline to the source floor. initialModel probes
+// the real terminal, so without this the results would differ depending on
+// whether the suite runs inside Ghostty/Kitty.
+func testModel() model {
+	m := initialModel()
+	m.renderer = render.SourceRenderer{}
+	m.caps = render.Capabilities{Graphics: render.GraphicsNone}
+	m.cell = render.CellMetrics{}
+	return m
+}
+
+// Compiling math is pointless on a terminal that cannot draw it, so a
+// graphics-less terminal must stay on the source floor no matter what is
+// installed.
+func TestPickRendererSkipsCompilerWithoutGraphics(t *testing.T) {
+	if _, ok := pickRenderer(render.Capabilities{Graphics: render.GraphicsNone}).(render.SourceRenderer); !ok {
+		t.Error("without a graphics protocol the renderer must be the source floor")
+	}
+}
+
+func TestPickRendererUsesTypstWhenGraphicsAvailable(t *testing.T) {
+	if _, err := exec.LookPath("typst"); err != nil {
+		t.Skip("typst not installed")
+	}
+	r := pickRenderer(render.Capabilities{Graphics: render.GraphicsKitty})
+	router, ok := r.(render.Router)
+	if !ok {
+		t.Fatalf("expected a dialect Router, got %T", r)
+	}
+	if router.Typst == nil {
+		t.Error("Typst renderer must be wired when the binary is present")
+	}
+	if router.Fallback == nil {
+		t.Error("a fallback must remain for dialects with no compiler yet")
+	}
+}
 
 // A math field must dispatch a render command whose result, fed back through
 // Update, becomes what the view resolves for that side.
 func TestRenderSideDispatchesAndResolves(t *testing.T) {
-	m := initialModel()
+	m := testModel()
 	card := srs.NewCard(1, "$ e^(i pi) + 1 = 0 $", "$ 0 $", time.Now())
 	card.FrontDialect = content.Typst
 
@@ -37,7 +76,7 @@ func TestRenderSideDispatchesAndResolves(t *testing.T) {
 }
 
 func TestRenderSideNilForPlainText(t *testing.T) {
-	m := initialModel()
+	m := testModel()
 	card := srs.NewCard(2, "plain question", "plain answer", time.Now())
 	if cmd := m.renderSide(card, sideQuestion); cmd != nil {
 		t.Error("expected nil command for a plain-text field")
@@ -46,7 +85,7 @@ func TestRenderSideNilForPlainText(t *testing.T) {
 
 // Before its render lands, a math field shows its source as the immediate floor.
 func TestFieldTextFallsBackToSourceBeforeRender(t *testing.T) {
-	m := initialModel()
+	m := testModel()
 	card := srs.NewCard(3, "$ x^2 $", "$ 2 x $", time.Now())
 	card.FrontDialect = content.Typst
 	card.BackDialect = content.TeX

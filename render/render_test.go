@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"memento/content"
@@ -50,6 +51,32 @@ func TestPlaceTextArtifactReturnsItsText(t *testing.T) {
 	art := Artifact{Format: FormatText, Data: []byte("√π"), Source: "√π"}
 	if got := Place(art, Capabilities{Graphics: GraphicsNone}); got != "√π" {
 		t.Errorf("Place(text) = %q, want %q", got, "√π")
+	}
+}
+
+// Lip Gloss measures an escape sequence as zero-width, so a placed image has to
+// carry its own geometry or the layout engine will treat it as an empty line
+// and let the picture escape its border.
+func TestPlaceKittyCarriesMeasurableGeometry(t *testing.T) {
+	art := Artifact{Format: FormatPNG, Data: []byte("pngbytes"), Cols: 6, Rows: 3, Source: "$ x $"}
+
+	got := Place(art, Capabilities{Graphics: GraphicsKitty})
+	if !strings.HasPrefix(got, "\x1b_G") {
+		t.Fatalf("expected a Kitty APC sequence, got %.12q", got)
+	}
+
+	end := strings.LastIndex(got, "\x1b\\")
+	if end < 0 {
+		t.Fatal("APC sequence is unterminated")
+	}
+	lines := strings.Split(got[end+2:], "\n")[1:] // leading "" before the first newline
+	if len(lines) != art.Rows {
+		t.Fatalf("reserved %d lines, want Rows=%d", len(lines), art.Rows)
+	}
+	for i, l := range lines {
+		if len(l) != art.Cols {
+			t.Errorf("line %d is %d cells wide, want Cols=%d", i, len(l), art.Cols)
+		}
 	}
 }
 

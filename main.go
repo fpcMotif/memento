@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -64,15 +66,35 @@ type model struct {
 }
 
 func initialModel() model {
+	caps := render.DetectCapabilities(os.Getenv)
+
 	return model{
 		screen:     screenDecks,
 		variant:    variantZen,
 		activeDeck: -1,
 		now:        time.Now(),
-		renderer:   render.SourceRenderer{},
-		caps:       render.Capabilities{},                    // GraphicsNone until a terminal probe (T2+)
+		renderer:   pickRenderer(caps),
+		caps:       caps,
+		cell:       render.DetectCellMetrics(),
 		theme:      render.Theme{Ink: "#EDEAF5", Dark: true}, // Charm Native text ink
 		mathOut:    map[mathKey]string{},
+	}
+}
+
+// pickRenderer compiles math only when the terminal can actually display an
+// image and a compiler is installed. Otherwise the source floor is both correct
+// and free — there is no point paying for a render nobody can see.
+func pickRenderer(caps render.Capabilities) render.Renderer {
+	if caps.Graphics == render.GraphicsNone {
+		return render.SourceRenderer{}
+	}
+	bin, err := exec.LookPath("typst")
+	if err != nil {
+		return render.SourceRenderer{}
+	}
+	return render.Router{
+		Typst:    render.TypstRenderer{Bin: bin, Runner: render.ExecRunner{}},
+		Fallback: render.SourceRenderer{}, // TeX keeps the floor until its ticket
 	}
 }
 
@@ -124,13 +146,15 @@ func (m model) renderSide(card srs.Card, side reviewSide) tea.Cmd {
 	if !dialect.IsMath() {
 		return nil
 	}
+	// The graphics-vs-source decision lives in pickRenderer alone; duplicating
+	// it here would mean two places to change when a transport is added.
 	req := render.Request{
 		Dialect: dialect,
 		Source:  src,
 		Theme:   m.theme,
 		Cell:    m.cell,
-		WidthPx: m.width * m.cell.WidthPx, // line-break budget; cell px is 0 (unknown) in T1
-		Format:  render.FormatText,
+		WidthPx: m.width * m.cell.WidthPx, // available columns in pixels
+		Format:  render.FormatPNG,
 	}
 	return renderCmd(m.renderer, m.caps, mathKey{cardID: card.ID, side: side}, req)
 }

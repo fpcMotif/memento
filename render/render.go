@@ -15,6 +15,7 @@ package render
 
 import (
 	"context"
+	"strings"
 
 	"memento/content"
 )
@@ -115,15 +116,53 @@ func (SourceRenderer) Render(_ context.Context, req Request) (Artifact, error) {
 // Place frames an Artifact for the given terminal capabilities, returning the
 // string to composite into a Lip Gloss view.
 //
-// In T1 there is no graphics transport, so a text artifact returns its text
-// and any raster artifact degrades to its source alt text. T2+ will branch on
-// caps.Graphics here to emit Kitty / iTerm2 / Sixel escape sequences.
+// A raster artifact needs a graphics transport; where none is available it
+// degrades to the source alt text, which is always correct. iTerm2, Sixel and
+// the Unicode downscale land in the transport-fallbacks ticket.
 func Place(a Artifact, caps Capabilities) string {
 	// A text artifact is already its own display form.
 	if a.Format == FormatText {
 		return string(a.Data)
 	}
-	// A raster/vector artifact needs a graphics transport; none is wired in
-	// T1, so it degrades to the source alt text.
+
+	if a.Format == FormatPNG && caps.Graphics == GraphicsKitty {
+		// The image draws at the cursor without moving it (C=1), so the string
+		// must carry the geometry itself. Lip Gloss measures an escape
+		// sequence as zero-width, so a bare escape would be laid out as an
+		// empty line and centred/wrapped as if absent — the picture would
+		// escape its border. Trailing the escape with a block of Rows lines of
+		// Cols spaces makes the image measurable on both axes.
+		return EncodeKitty(a.Data, a.Cols, a.Rows) + spacerBlock(a.Cols, a.Rows)
+	}
+
 	return a.Source
+}
+
+// Router dispatches a request to the renderer for its dialect, falling back to
+// the source floor for dialects whose compiler is not wired up yet. This is how
+// a TeX card degrades to readable text instead of erroring while the Typst path
+// is the only one implemented.
+type Router struct {
+	Typst    Renderer
+	Fallback Renderer
+}
+
+func (r Router) Render(ctx context.Context, req Request) (Artifact, error) {
+	if req.Dialect == content.Typst && r.Typst != nil {
+		return r.Typst.Render(ctx, req)
+	}
+	if r.Fallback != nil {
+		return r.Fallback.Render(ctx, req)
+	}
+	return SourceRenderer{}.Render(ctx, req)
+}
+
+// spacerBlock is Rows lines of Cols spaces: geometry a terminal-cell layout can
+// measure, standing in for an image the layout engine cannot see.
+func spacerBlock(cols, rows int) string {
+	if cols < 1 || rows < 1 {
+		return ""
+	}
+	line := strings.Repeat(" ", cols)
+	return strings.Repeat("\n"+line, rows)
 }
