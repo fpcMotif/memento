@@ -8,43 +8,28 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"memento/srs"
+	"memento/theme"
 )
 
-// ---- palette (Crush-inspired) ----
-
-// Charm Native palette. Charm's own family — deliberately off the Lip Gloss
-// example purple (#7D56F4), which reads as a template rather than a choice.
-// Pink is the primary accent; lime is the single reward pop.
+// ---- styles ----
+//
+// Every color here reads from the memento/theme package (docs/DESIGN.md §1) —
+// no view declares its own colour literal, so a light terminal gets correct
+// greys/borders for free while the accents (pink/violet/aqua/lime) hold.
 var (
-	colorPink   = lipgloss.Color("#FF5FAF") // primary — wordmark, focus, Again
-	colorViolet = lipgloss.Color("#A550DF") // secondary — Good
-	colorAqua   = lipgloss.Color("#00E5C0") // Easy
-	colorLime   = lipgloss.Color("#ECFD65") // reward — session complete, streak
-	colorText   = lipgloss.Color("#EDEAF5")
-	colorDim    = lipgloss.Color("#8B85A0") // violet-tinted grey, never neutral
-	colorDimmer = lipgloss.Color("#2A2438")
-	// colorTrack is the unfilled run of a progress rule. dimmer sits a hair off
-	// the terminal ground — right for hairlines, wrong here, because a track
-	// that vanishes turns a proportion back into a bare quantity.
-	colorTrack = lipgloss.Color("#4A4160")
-	colorHard  = lipgloss.Color("#8B85A0")
-)
-
-var (
-	appNameStyle   = lipgloss.NewStyle().Bold(true).Foreground(colorPink)
-	deckNameStyle  = lipgloss.NewStyle().Foreground(colorDim)
-	helpBarStyle   = lipgloss.NewStyle().Foreground(colorDim)
-	dimStyle       = lipgloss.NewStyle().Foreground(colorDim)
-	accentStyle    = lipgloss.NewStyle().Foreground(colorPink)
-	secondaryStyle = lipgloss.NewStyle().Foreground(colorViolet)
-	successStyle   = lipgloss.NewStyle().Bold(true).Foreground(colorLime)
+	appNameStyle   = lipgloss.NewStyle().Bold(true).Foreground(theme.Accent)
+	deckNameStyle  = lipgloss.NewStyle().Foreground(theme.Dim)
+	helpBarStyle   = lipgloss.NewStyle().Foreground(theme.Dim)
+	dimStyle       = lipgloss.NewStyle().Foreground(theme.Dim)
+	accentStyle    = lipgloss.NewStyle().Foreground(theme.Accent)
+	secondaryStyle = lipgloss.NewStyle().Foreground(theme.Accent2)
+	successStyle   = lipgloss.NewStyle().Bold(true).Foreground(theme.Success)
 	boldStyle      = lipgloss.NewStyle().Bold(true)
 )
 
 const helpText = "space flip · 1-4 grade · v variant · esc decks · q quit"
 
 var gradeLabels = [4]string{"1 Again", "2 Hard", "3 Good", "4 Easy"}
-var gradeColors = [4]lipgloss.Color{colorPink, colorHard, colorViolet, colorAqua}
 
 // ---- shared helpers ----
 
@@ -149,8 +134,8 @@ func progressBar(width, done, total int) string {
 	}
 	filled := progressFill(cells, done, total)
 
-	return lipgloss.NewStyle().Foreground(colorPink).Render(strings.Repeat(progressGlyph, filled)) +
-		lipgloss.NewStyle().Foreground(colorTrack).Render(strings.Repeat(progressGlyph, cells-filled)) +
+	return lipgloss.NewStyle().Foreground(theme.Accent).Render(strings.Repeat(progressGlyph, filled)) +
+		lipgloss.NewStyle().Foreground(theme.Track).Render(strings.Repeat(progressGlyph, cells-filled)) +
 		dimStyle.Render(label)
 }
 
@@ -209,10 +194,10 @@ func renderDecks(m model) string {
 		total := len(d.Cards)
 		line := fmt.Sprintf("%-20s due %-3d new %-3d total %-3d", d.Name, due, newC, total)
 
-		style := lipgloss.NewStyle().Foreground(colorText)
+		style := lipgloss.NewStyle().Foreground(theme.Text)
 		prefix := "  "
 		if i == m.deckCursor {
-			style = lipgloss.NewStyle().Foreground(colorPink).Bold(true)
+			style = lipgloss.NewStyle().Foreground(theme.Accent).Bold(true)
 			prefix = "▸ "
 		}
 		b.WriteString(style.Render(prefix + line))
@@ -269,14 +254,14 @@ func renderZen(m model, card srs.Card, front, back string, w, h int, deckName st
 	if m.side == sideQuestion {
 		cardBody = textStyle.Render(front)
 	} else {
-		q := textStyle.Foreground(colorDim).Render(front)
+		q := textStyle.Foreground(theme.Dim).Render(front)
 		a := textStyle.Bold(true).Render(back)
 		cardBody = q + "\n\n" + a
 	}
 
 	cardBox := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorPink).
+		BorderForeground(theme.BorderFocus).
 		Padding(1, 3).
 		Width(cardWidth).
 		Align(lipgloss.Center).
@@ -302,7 +287,7 @@ func renderPillsRow(preview [4]time.Duration) string {
 	for i := range pills {
 		style := lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(gradeColors[i]).
+			BorderForeground(theme.Grade[i]).
 			Padding(0, 2).
 			Align(lipgloss.Center)
 		pills[i] = style.Render(gradeLabels[i] + "\n" + srs.FormatIvl(preview[i]))
@@ -323,21 +308,21 @@ func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckNam
 	if m.side == sideQuestion {
 		cardBody = textStyle.Render(front)
 	} else {
-		cardBody = textStyle.Foreground(colorDim).Render(front) + "\n\n" +
+		cardBody = textStyle.Foreground(theme.Dim).Render(front) + "\n\n" +
 			textStyle.Bold(true).Render(back) + "\n\n" +
 			renderPreviewLines(srs.Preview(card, m.now))
 	}
 
 	left := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorPink).
+		BorderForeground(theme.BorderFocus).
 		Padding(1, 2).
 		Width(leftW).
 		Height(innerH).
 		Render(cardBody)
 
 	statLines := []string{
-		boldStyle.Foreground(colorPink).Render("session"),
+		boldStyle.Foreground(theme.Accent).Render("session"),
 		fmt.Sprintf("remaining  %d", stats.Remaining),
 		fmt.Sprintf("done       %d", stats.Done),
 		fmt.Sprintf("again      %d", stats.Again),
@@ -345,7 +330,7 @@ func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckNam
 		fmt.Sprintf("again %-3d hard %d", stats.PerGrade[0], stats.PerGrade[1]),
 		fmt.Sprintf("good  %-3d easy %d", stats.PerGrade[2], stats.PerGrade[3]),
 		"",
-		boldStyle.Foreground(colorViolet).Render("card"),
+		boldStyle.Foreground(theme.Accent2).Render("card"),
 		fmt.Sprintf("ef       %.2f", card.EF),
 		fmt.Sprintf("ivl      %s", srs.FormatIvl(card.Interval)),
 		fmt.Sprintf("lapses   %d", card.Lapses),
@@ -353,7 +338,7 @@ func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckNam
 	}
 	right := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorDim).
+		BorderForeground(theme.BorderIdle).
 		Padding(1, 2).
 		Width(rightW).
 		Height(innerH).
@@ -366,7 +351,7 @@ func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckNam
 func renderPreviewLines(preview [4]time.Duration) string {
 	lines := make([]string, 4)
 	for i := range lines {
-		lines[i] = lipgloss.NewStyle().Foreground(gradeColors[i]).
+		lines[i] = lipgloss.NewStyle().Foreground(theme.Grade[i]).
 			Render(fmt.Sprintf("%-8s %s", gradeLabels[i], srs.FormatIvl(preview[i])))
 	}
 	return strings.Join(lines, "\n")
@@ -386,7 +371,7 @@ func renderTicker(m model, card srs.Card, front, back string, w, h int, deckName
 	body := []string{header(deckName), "", headerStrip, "", qBlock}
 
 	if m.side == sideAnswer {
-		aBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Foreground(colorAqua).Render(back)
+		aBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Foreground(theme.Info).Render(back)
 		body = append(body, "", divider, "", aBlock, "", renderSegmentedBar(srs.Preview(card, m.now)))
 	}
 
@@ -402,7 +387,7 @@ func renderSegmentedBar(preview [4]time.Duration) string {
 			b.WriteString(sep)
 		}
 		seg := fmt.Sprintf("%s %s", gradeLabels[i], srs.FormatIvl(preview[i]))
-		b.WriteString(lipgloss.NewStyle().Foreground(gradeColors[i]).Render(seg))
+		b.WriteString(lipgloss.NewStyle().Foreground(theme.Grade[i]).Render(seg))
 	}
 	b.WriteString(dimStyle.Render("]"))
 	return b.String()
@@ -439,7 +424,7 @@ func renderSummary(m model) string {
 
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorPink).
+		BorderForeground(theme.BorderFocus).
 		Padding(1, 4).
 		Render(strings.Join(lines, "\n"))
 
