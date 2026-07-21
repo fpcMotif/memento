@@ -2,11 +2,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"memento/content"
+	"memento/render"
 	"memento/srs"
 )
 
@@ -51,6 +54,13 @@ type model struct {
 	session    srs.Session
 	side       reviewSide
 	now        time.Time
+
+	// render pipeline (T1: source-only floor behind the render.Renderer seam)
+	renderer render.Renderer
+	caps     render.Capabilities
+	theme    render.Theme
+	cell     render.CellMetrics
+	mathOut  map[mathKey]string // placed output per rendered math field
 }
 
 func initialModel() model {
@@ -59,7 +69,84 @@ func initialModel() model {
 		variant:    variantZen,
 		activeDeck: -1,
 		now:        time.Now(),
+		renderer:   render.SourceRenderer{},
+		caps:       render.Capabilities{}, // GraphicsNone until a terminal probe (T2+)
+		theme:      render.Theme{Dark: true},
+		mathOut:    map[mathKey]string{},
 	}
+}
+
+// mathKey identifies one rendered field: a card's question or answer side.
+type mathKey struct {
+	cardID int
+	side   reviewSide
+}
+
+// mathReadyMsg carries a finished render back to the update loop.
+type mathReadyMsg struct {
+	key mathKey
+	out string
+}
+
+// mathErrMsg reports a failed render; the source is always the safe fallback.
+type mathErrMsg struct {
+	key    mathKey
+	source string
+	err    error
+}
+
+// renderCmd compiles a Request off the update goroutine and reports the placed
+// output (or the error) as a message. This is the async seam that keeps input
+// responsive when a real compiler (T2+) takes real time.
+func renderCmd(rd render.Renderer, caps render.Capabilities, key mathKey, req render.Request) tea.Cmd {
+	return func() tea.Msg {
+		art, err := rd.Render(context.Background(), req)
+		if err != nil {
+			return mathErrMsg{key: key, source: req.Source, err: err}
+		}
+		return mathReadyMsg{key: key, out: render.Place(art, caps)}
+	}
+}
+
+// fieldSource returns a card side's raw source and its authoring dialect.
+func fieldSource(card srs.Card, side reviewSide) (string, content.Dialect) {
+	if side == sideAnswer {
+		return card.Back, card.BackDialect
+	}
+	return card.Front, card.FrontDialect
+}
+
+// renderSide returns a command that renders one side of a card through the
+// render seam, or nil when the field is plain text (text renders inline in the
+// view and needs no compile).
+func (m model) renderSide(card srs.Card, side reviewSide) tea.Cmd {
+	src, dialect := fieldSource(card, side)
+	if !dialect.IsMath() {
+		return nil
+	}
+	req := render.Request{
+		Dialect: dialect,
+		Source:  src,
+		Theme:   m.theme,
+		Cell:    m.cell,
+		WidthPx: m.width * m.cell.WidthPx, // line-break budget; cell px is 0 (unknown) in T1
+		Format:  render.FormatText,
+	}
+	return renderCmd(m.renderer, m.caps, mathKey{cardID: card.ID, side: side}, req)
+}
+
+// fieldText resolves what to show for a card side: the source for plain text,
+// or the rendered/placed output for a math field (falling back to the source
+// until the async render lands).
+func (m model) fieldText(card srs.Card, side reviewSide) string {
+	src, dialect := fieldSource(card, side)
+	if !dialect.IsMath() {
+		return src
+	}
+	if out, ok := m.mathOut[mathKey{cardID: card.ID, side: side}]; ok {
+		return out
+	}
+	return src
 }
 
 func (m model) Init() tea.Cmd {
@@ -75,6 +162,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
+
+	case mathReadyMsg:
+		m.mathOut[msg.key] = msg.out
+		return m, nil
+
+	case mathErrMsg:
+		// SourceRenderer never errors in T1; if a future renderer does, the
+		// source is the always-correct floor. Dim diagnostics arrive in T6.
+		m.mathOut[msg.key] = msg.source
+		return m, nil
 	}
 
 	return m, nil
@@ -110,13 +207,15 @@ func (m model) handleDecksKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.now = time.Now()
 		session := srs.NewSession(Decks[m.deckCursor].Cards, m.now, 10)
-		if _, ok := session.Current(); !ok {
+		cur, ok := session.Current()
+		if !ok {
 			return m, nil // nothing due, nothing new — stay on decks
 		}
 		m.activeDeck = m.deckCursor
 		m.session = session
 		m.side = sideQuestion
 		m.screen = screenReview
+		return m, m.renderSide(cur, sideQuestion)
 	}
 	return m, nil
 }
@@ -134,6 +233,9 @@ func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case " ", "enter":
 		if m.side == sideQuestion {
 			m.side = sideAnswer
+			if card, ok := m.session.Current(); ok {
+				return m, m.renderSide(card, sideAnswer)
+			}
 		}
 	case "1", "2", "3", "4":
 		if m.side != sideAnswer {
@@ -143,10 +245,13 @@ func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.now = time.Now()
 		m.session = m.session.Answer(g, m.now)
 		m.side = sideQuestion
-		if _, ok := m.session.Current(); !ok {
+		cur, ok := m.session.Current()
+		if !ok {
 			m.syncFinished()
 			m.screen = screenSummary
+			return m, nil
 		}
+		return m, m.renderSide(cur, sideQuestion)
 	}
 	return m, nil
 }

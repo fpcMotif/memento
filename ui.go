@@ -193,21 +193,26 @@ func renderReview(m model) string {
 		deckName = Decks[m.activeDeck].Name
 	}
 
+	// Resolve each side through the render seam: plain text passes through,
+	// math fields show their placed render (source floor until it lands).
+	front := m.fieldText(card, sideQuestion)
+	back := m.fieldText(card, sideAnswer)
+
 	var body string
 	switch m.variant {
 	case variantZen:
-		body = renderZen(m, card, w, h, deckName)
+		body = renderZen(m, card, front, back, w, h, deckName)
 	case variantCockpit:
-		body = renderCockpit(m, card, w, h, deckName)
+		body = renderCockpit(m, card, front, back, w, h, deckName)
 	default:
-		body = renderTicker(m, card, w, h, deckName)
+		body = renderTicker(m, card, front, back, w, h, deckName)
 	}
 
 	return padToBottom(body, clampMin(h-2, 3)) + "\n" + statusBar(m, w)
 }
 
 // variant A: Zen — centered, minimal chrome, thin progress bar, pill previews.
-func renderZen(m model, card srs.Card, w, h int, deckName string) string {
+func renderZen(m model, card srs.Card, front, back string, w, h int, deckName string) string {
 	stats := m.session.Stats()
 	totalCount := stats.Done + stats.Remaining
 	bar := progressBar(clampMin(w/2, 10), stats.Done, clampMin(totalCount, 1))
@@ -217,10 +222,10 @@ func renderZen(m model, card srs.Card, w, h int, deckName string) string {
 
 	var cardBody string
 	if m.side == sideQuestion {
-		cardBody = textStyle.Render(card.Front)
+		cardBody = textStyle.Render(front)
 	} else {
-		q := textStyle.Foreground(colorDim).Render(card.Front)
-		a := textStyle.Bold(true).Render(card.Back)
+		q := textStyle.Foreground(colorDim).Render(front)
+		a := textStyle.Bold(true).Render(back)
 		cardBody = q + "\n\n" + a
 	}
 
@@ -255,7 +260,7 @@ func renderPillsRow(preview [4]time.Duration) string {
 }
 
 // variant B: Cockpit — two panes, card left, live stats right. Dense.
-func renderCockpit(m model, card srs.Card, w, h int, deckName string) string {
+func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckName string) string {
 	stats := m.session.Stats()
 	innerH := clampMin(h-6, 6)
 
@@ -265,10 +270,10 @@ func renderCockpit(m model, card srs.Card, w, h int, deckName string) string {
 	textStyle := lipgloss.NewStyle().Width(clampMin(leftW-4, 10))
 	var cardBody string
 	if m.side == sideQuestion {
-		cardBody = textStyle.Render(card.Front)
+		cardBody = textStyle.Render(front)
 	} else {
-		cardBody = textStyle.Foreground(colorDim).Render(card.Front) + "\n\n" +
-			textStyle.Bold(true).Render(card.Back) + "\n\n" +
+		cardBody = textStyle.Foreground(colorDim).Render(front) + "\n\n" +
+			textStyle.Bold(true).Render(back) + "\n\n" +
 			renderPreviewLines(srs.Preview(card, m.now))
 	}
 
@@ -317,19 +322,19 @@ func renderPreviewLines(preview [4]time.Duration) string {
 }
 
 // variant C: Ticker — full-width stacked, heavy divider, segmented grade bar.
-func renderTicker(m model, card srs.Card, w, h int, deckName string) string {
+func renderTicker(m model, card srs.Card, front, back string, w, h int, deckName string) string {
 	stats := m.session.Stats()
 	totalCount := stats.Done + stats.Remaining
 	bar := progressBar(clampMin(w-20, 10), stats.Done, clampMin(totalCount, 1))
 	headerStrip := bar + "  " + dimStyle.Render(fmt.Sprintf("%d/%d", stats.Done, totalCount))
 
 	divider := dimStyle.Render(strings.Repeat("━", clampMin(w-2, 10)))
-	qBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Bold(true).Render(card.Front)
+	qBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Bold(true).Render(front)
 
 	body := []string{header(deckName), "", headerStrip, "", qBlock}
 
 	if m.side == sideAnswer {
-		aBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Foreground(colorEasy).Render(card.Back)
+		aBlock := lipgloss.NewStyle().Width(clampMin(w-4, 10)).Foreground(colorEasy).Render(back)
 		body = append(body, "", divider, "", aBlock, "", renderSegmentedBar(srs.Preview(card, m.now)))
 	}
 

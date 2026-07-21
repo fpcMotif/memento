@@ -1,8 +1,10 @@
 package main
 
 import (
-	"memento/srs"
 	"time"
+
+	"memento/content"
+	"memento/srs"
 )
 
 var now = time.Now()
@@ -136,9 +138,39 @@ func init() {
 	unixCards[11].Reps = 5
 	unixCards[11].Lapses = 1
 
+	// Deck 4: Calculus (math) — exercises the render seam. New memento cards
+	// author in Typst; card 37 is imported-from-Anki TeX whose source is
+	// preserved verbatim and never translated. Each field is a single block
+	// formula (inline text+math mixing is a later concern).
+	calcCards := []srs.Card{
+		srs.NewCard(34, "$ integral_(-oo)^(oo) e^(-x^2) dif x $", "$ sqrt(pi) $", now),
+		srs.NewCard(35, "$ d/(d x) sin(x) $", "$ cos(x) $", now),
+		srs.NewCard(36, "$ sum_(n=1)^oo 1/n^2 $", "$ pi^2/6 $", now),
+		srs.NewCard(37, `\(\frac{d}{dx} e^{x}\)`, `\(e^{x}\)`, now),
+	}
+	for i := range calcCards {
+		calcCards[i].FrontDialect = content.Typst
+		calcCards[i].BackDialect = content.Typst
+	}
+	calcCards[3].FrontDialect = content.TeX // imported Anki/MathJax card
+	calcCards[3].BackDialect = content.TeX
+
+	calcCards[0].State = srs.StateReview
+	calcCards[0].Due = now.Add(-1 * 24 * time.Hour)
+	calcCards[0].EF = 2.4
+	calcCards[0].Interval = 6 * 24 * time.Hour
+	calcCards[0].Reps = 5
+
+	calcCards[2].State = srs.StateReview
+	calcCards[2].Due = now.Add(-2 * time.Hour)
+	calcCards[2].EF = 2.2
+	calcCards[2].Interval = 9 * 24 * time.Hour
+	calcCards[2].Reps = 7
+
 	Decks = []Deck{
 		{Name: "Go stdlib", Cards: goStdlibCards},
 		{Name: "Japanese N5", Cards: japaneseCards},
 		{Name: "Unix flags", Cards: unixCards},
+		{Name: "Calculus", Cards: calcCards},
 	}
 }

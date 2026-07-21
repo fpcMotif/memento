@@ -5,6 +5,8 @@ package srs
 import (
 	"fmt"
 	"time"
+
+	"memento/content"
 )
 
 // State is the lifecycle stage of a card.
@@ -42,17 +44,24 @@ const (
 )
 
 // Card is a single flashcard with its scheduling state.
+//
+// Front/Back hold each field's authoring source; FrontDialect/BackDialect say
+// how that source is authored (plain text, Typst, or TeX) so the render
+// pipeline knows whether a field needs a math compiler. The scheduler itself
+// never reads content — these fields ride along to the UI untouched.
 type Card struct {
-	ID       int
-	Front    string
-	Back     string
-	State    State
-	EF       float64       // ease factor, starts 2.5, floor 1.3
-	Interval time.Duration // current interval
-	Step     int           // learning step index
-	Reps     int
-	Lapses   int
-	Due      time.Time
+	ID           int
+	Front        string
+	Back         string
+	FrontDialect content.Dialect
+	BackDialect  content.Dialect
+	State        State
+	EF           float64       // ease factor, starts 2.5, floor 1.3
+	Interval     time.Duration // current interval
+	Step         int           // learning step index
+	Reps         int
+	Lapses       int
+	Due          time.Time
 }
 
 // NewCard creates a fresh card in StateNew, due immediately.
