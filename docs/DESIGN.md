@@ -87,7 +87,7 @@ var (
 )
 ```
 
-Migration note: `ui.go` now carries the Charm Native values directly as `lipgloss.Color(...)` (`colorPink`, `colorViolet`, `colorAqua`, `colorLime`, `colorText`, `colorDim`, `colorDimmer`, `colorHard`). The remaining step is to lift them into this `theme` package as `AdaptiveColor` tokens so the app also works on light terminals.
+Migration note: this module now lives at [`theme/theme.go`](../theme/theme.go), and every Lip Gloss view reads its tokens (`theme.Accent`, `theme.Dim`, `theme.Grade`, …) instead of declaring `lipgloss.Color(...)` literals. It also carries `Track` — the progress rule's unfilled run — which this table specifies but the earlier illustrative snippet omitted.
 
 ### Grade ramp is a temperature ramp
 
