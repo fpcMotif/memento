@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os/exec"
 	"testing"
 	"time"
@@ -80,6 +81,66 @@ func TestRenderSideNilForPlainText(t *testing.T) {
 	card := srs.NewCard(2, "plain question", "plain answer", time.Now())
 	if cmd := m.renderSide(card, sideQuestion); cmd != nil {
 		t.Error("expected nil command for a plain-text field")
+	}
+}
+
+// openCollection is the app's only wiring between the store and the package
+// global the rest of the code reads decks from; this exercises that wiring
+// end to end rather than just the store package in isolation.
+func TestOpenCollectionSeedsOnceAndLoadsDecks(t *testing.T) {
+	orig := Decks
+	t.Cleanup(func() { Decks = orig })
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	st, err := openCollection()
+	if err != nil {
+		t.Fatalf("openCollection: %v", err)
+	}
+	defer st.Close()
+
+	want := sampleDecks(time.Now())
+	if len(Decks) != len(want) {
+		t.Fatalf("got %d decks, want %d", len(Decks), len(want))
+	}
+
+	st2, err := openCollection()
+	if err != nil {
+		t.Fatalf("second openCollection: %v", err)
+	}
+	defer st2.Close()
+	if len(Decks) != len(want) {
+		t.Fatalf("after a second run: got %d decks, want %d (must not re-seed)", len(Decks), len(want))
+	}
+}
+
+// persistAnswer is the seam a grade keypress goes through; this proves an
+// answer actually reaches the store, not just that the store itself works.
+func TestPersistAnswerWritesThroughToTheStore(t *testing.T) {
+	orig := Decks
+	t.Cleanup(func() { Decks = orig })
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
+	st, err := openCollection()
+	if err != nil {
+		t.Fatalf("openCollection: %v", err)
+	}
+	defer st.Close()
+
+	m := testModel()
+	m.store = st
+
+	card := Decks[0].Cards[0]
+	now := time.Now()
+	m.persistAnswer(card, srs.Good, now)
+
+	decks, err := st.LoadDecks(context.Background())
+	if err != nil {
+		t.Fatalf("LoadDecks: %v", err)
+	}
+	want := srs.Apply(card, srs.Good, now)
+	got := decks[0].Cards[0]
+	if got.State != want.State || got.Interval != want.Interval || got.Reps != want.Reps {
+		t.Errorf("persisted card = %+v, want %+v", got, want)
 	}
 }
 
