@@ -54,29 +54,19 @@ func TestPlaceTextArtifactReturnsItsText(t *testing.T) {
 	}
 }
 
-// Lip Gloss measures an escape sequence as zero-width, so a placed image has to
-// carry its own geometry or the layout engine will treat it as an empty line
-// and let the picture escape its border.
-func TestPlaceKittyCarriesMeasurableGeometry(t *testing.T) {
-	art := Artifact{Format: FormatPNG, Data: []byte("pngbytes"), Cols: 6, Rows: 3, Source: "$ x $"}
+// A TUI repaints its whole frame constantly. Each repaint must address the same
+// image and clear the previous placement, or copies of the formula pile up on
+// screen — which is exactly what happened before Unicode placeholders.
+func TestPlaceIsIdempotentAcrossRepaints(t *testing.T) {
+	art := Artifact{Format: FormatPNG, Data: []byte("pngbytes"), Cols: 8, Rows: 2, Source: "$ x $"}
+	caps := Capabilities{Graphics: GraphicsKitty}
 
-	got := Place(art, Capabilities{Graphics: GraphicsKitty})
-	if !strings.HasPrefix(got, "\x1b_G") {
-		t.Fatalf("expected a Kitty APC sequence, got %.12q", got)
+	first, second := Place(art, caps), Place(art, caps)
+	if first != second {
+		t.Error("two repaints of the same artifact produced different output; placements would accumulate")
 	}
-
-	end := strings.LastIndex(got, "\x1b\\")
-	if end < 0 {
-		t.Fatal("APC sequence is unterminated")
-	}
-	lines := strings.Split(got[end+2:], "\n")[1:] // leading "" before the first newline
-	if len(lines) != art.Rows {
-		t.Fatalf("reserved %d lines, want Rows=%d", len(lines), art.Rows)
-	}
-	for i, l := range lines {
-		if len(l) != art.Cols {
-			t.Errorf("line %d is %d cells wide, want Cols=%d", i, len(l), art.Cols)
-		}
+	if !strings.HasPrefix(first, "\x1b_Ga=d,d=i,") {
+		t.Errorf("each paint must first drop this image's stale placements, got %.24q", first)
 	}
 }
 

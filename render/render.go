@@ -15,7 +15,6 @@ package render
 
 import (
 	"context"
-	"strings"
 
 	"memento/content"
 )
@@ -126,13 +125,10 @@ func Place(a Artifact, caps Capabilities) string {
 	}
 
 	if a.Format == FormatPNG && caps.Graphics == GraphicsKitty {
-		// The image draws at the cursor without moving it (C=1), so the string
-		// must carry the geometry itself. Lip Gloss measures an escape
-		// sequence as zero-width, so a bare escape would be laid out as an
-		// empty line and centred/wrapped as if absent — the picture would
-		// escape its border. Trailing the escape with a block of Rows lines of
-		// Cols spaces makes the image measurable on both axes.
-		return EncodeKitty(a.Data, a.Cols, a.Rows) + spacerBlock(a.Cols, a.Rows)
+		// The placeholder cells are themselves the geometry: they are real
+		// characters, so the layout engine measures and positions them like any
+		// other text, and the terminal paints the image into wherever they land.
+		return EncodeKitty(a.Data, ArtifactID(a), a.Cols, a.Rows)
 	}
 
 	return a.Source
@@ -155,14 +151,4 @@ func (r Router) Render(ctx context.Context, req Request) (Artifact, error) {
 		return r.Fallback.Render(ctx, req)
 	}
 	return SourceRenderer{}.Render(ctx, req)
-}
-
-// spacerBlock is Rows lines of Cols spaces: geometry a terminal-cell layout can
-// measure, standing in for an image the layout engine cannot see.
-func spacerBlock(cols, rows int) string {
-	if cols < 1 || rows < 1 {
-		return ""
-	}
-	line := strings.Repeat(" ", cols)
-	return strings.Repeat("\n"+line, rows)
 }
