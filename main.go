@@ -70,8 +70,8 @@ func initialModel() model {
 		activeDeck: -1,
 		now:        time.Now(),
 		renderer:   render.SourceRenderer{},
-		caps:       render.Capabilities{}, // GraphicsNone until a terminal probe (T2+)
-		theme:      render.Theme{Dark: true},
+		caps:       render.Capabilities{},                    // GraphicsNone until a terminal probe (T2+)
+		theme:      render.Theme{Ink: "#EDEAF5", Dark: true}, // Charm Native text ink
 		mathOut:    map[mathKey]string{},
 	}
 }

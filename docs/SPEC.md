@@ -160,7 +160,7 @@ Theme wiring:
 
 | Theme | `fill` (page) | `TEXT_FILL` (glyphs) |
 | --- | --- | --- |
-| Dark terminal | `none` (transparent) | `#DDDDDD` (canonical text token) |
+| Dark terminal | `none` (transparent) | `#EDEAF5` (canonical text token) |
 | Light terminal | `none` (transparent) | a dark ink, e.g. `#1A1A1A` |
 
 The page is always transparent; only the glyph ink flips with the theme. Because the ink color is baked into the pixels, theme is part of the cache key (§4.6) — a dark-theme raster must never be served to a light-theme card.
@@ -671,13 +671,13 @@ memento is a *calm instrument*. The terminal background is the paper; the ink is
 
 | Token | Dark | Light | Role |
 |---|---|---|---|
-| `accent` | `#7D56F4` | `#7D56F4` | brand, focus, hero |
-| `accent2` | `#F25D94` | `#F25D94` | palette mode, danger (= `error`) |
-| `text` / `dim` / `dimmer` | `#DDDDDD` / `#666666` / `#3A3A3A` | `#1C1C1C` / `#6E6E6E` / `#BCBCBC` | reading / labels / separators |
-| grade ramp | Again `#F25D94` · Hard `#9A9A9A` · Good `#7D56F4` · Easy `#9F80FF` | (same) | temperature ramp hot→cool |
-| `success` / `warning` | `#5BD6A0` / `#E0A458` | (same) | streak / soft caution |
+| `accent` | `#FF5FAF` | `#FF5FAF` | brand, focus, hero (Charm hot pink) |
+| `accent2` | `#A550DF` | `#A550DF` | palette mode, correct (electric violet) |
+| `text` / `dim` / `dimmer` | `#EDEAF5` / `#8B85A0` / `#2A2438` | `#221B2B` / `#6E667F` / `#C9C2D6` | reading / labels / separators |
+| grade ramp | Again `#FF5FAF` · Hard `#8B85A0` · Good `#A550DF` · Easy `#00E5C0` | (same) | temperature ramp hot→cool |
+| `success` / `warning` | `#ECFD65` / `#E0A458` | (same) | reward pop (streak) / soft caution |
 
-The grade ramp is a deliberate hue journey (magenta = attention/error everywhere; purple = correct/brand/focus), which is why `error` reuses `accent2` and `grade-good` reuses `accent`. All tokens live in a canonical `theme.go` module using `lipgloss.AdaptiveColor`; the prototype's hardcoded `lipgloss.Color(...)` in `ui.go` migrates to these (and `colorHard` moves `#999999` → `#9A9A9A`).
+The palette is **Charm Native** — Charm's own family (hot pink, electric violet, aqua, acid lime), deliberately off the Lip Gloss example purple `#7D56F4`, which every code model reaches for and which therefore reads as a template rather than a choice. The grade ramp is a hue journey (pink = attention/again/error *and* the brand hue; violet = correct), which is why `error` and `grade-again` reuse `accent` while `grade-good` reuses `accent2`; acid lime stays off the ramp and is spent only on reward moments (session complete, streak). `ui.go` now carries these values directly as `lipgloss.Color(...)`; lifting them into a canonical `theme.go` of `lipgloss.AdaptiveColor` tokens (so light terminals work) is the remaining step. See [`docs/DESIGN.md`](./DESIGN.md).
 
 **Hierarchy without font size.** Five levers — weight, brightness, hue, whitespace, enclosure — combined into a fixed emphasis ladder (`hero`, `wordmark`, `title`, `body`, `label`, `meta`, `ghost`, `state`). Full-strength emphasis (bold + accent) is spent on exactly one element per screen; section titles use bold-neutral so purple stays special.
 
@@ -734,7 +734,7 @@ Full set (six screens with rationale) lives in **[`docs/DESIGN.md`](./DESIGN.md#
    ╭─ 1 Again ─╮   ╭─ 2 Hard ─╮   ╭─ 3 Good ─╮   ╭─ 4 Easy ─╮
    │    10m    │   │    14d   │   │    28d   │   │    36d   │        ← next-interval preview, srs.Preview
    ╰───────────╯   ╰──────────╯   ╰──────────╯   ╰──────────╯
-     Again #F25D94   Hard #9A9A9A   Good #7D56F4   Easy #9F80FF      ← pills border-hued by grade ramp
+     Again #FF5FAF   Hard #8B85A0   Good #A550DF   Easy #00E5C0      ← pills border-hued by grade ramp
 
   space flip · 1–4 grade · v layout · / find · : palette · q quit
 ```

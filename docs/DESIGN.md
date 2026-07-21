@@ -20,29 +20,33 @@ memento is a *calm instrument*. The terminal background is the paper; our ink is
 
 ## 1. Color & theme
 
-memento ships **one palette, two adaptations**. Per the SEED: *accents stay, dim levels adapt.* Purple/magenta/grade-ramp/success/warning are constant across light and dark terminals; the three greys and the border/selection neutrals flip.
+memento ships the **Charm Native** palette — one palette, two adaptations. Per the SEED: *accents stay, dim levels adapt.* Pink/violet/aqua/lime/grade-ramp/warning are constant across light and dark terminals; the greys and the border/selection neutrals flip.
+
+> **Why not `#7D56F4`.** The earlier draft used the purple from the Lip Gloss examples. That hex is what every code model reaches for when asked for a "Charm-style TUI," so it signals *template*, not Charm. Charm Native stays in Charm's own family — hot pink, electric violet, aqua, and the acid lime — and deliberately drops the tutorial purple.
+
+Two rules carry the identity: the greys are **violet-tinted, never neutral** (a pure `#666` reads as unconsidered), and **lime is spent once** per screen — it is the reward colour, not a decoration. The recommended terminal background is a violet-tinted near-black (`#16141F`), but memento still **never paints a full-screen background** — that is the user's terminal, not ours.
 
 ### Token table
 
 | Token | Role | Dark | Light | Notes |
 |---|---|---|---|---|
-| `accent` | primary — brand, focus, hero | `#7D56F4` | `#7D56F4` | constant |
-| `accent2` | secondary — palette mode, danger | `#F25D94` | `#F25D94` | constant; doubles as `error` |
-| `text` | primary reading | `#DDDDDD` | `#1C1C1C` | adaptive |
-| `dim` | labels, counts, help keys | `#666666` | `#6E6E6E` | adaptive |
-| `dimmer` | separators, disabled, ghosts | `#3A3A3A` | `#BCBCBC` | adaptive |
-| `border-idle` | resting / unfocused border | `#3A3A3A` | `#CFCFCF` | adaptive |
-| `border-focus` | focused / hero border | `#7D56F4` | `#7D56F4` | = `accent` |
-| `grade-again` | grade 1 | `#F25D94` | `#F25D94` | hot |
-| `grade-hard` | grade 2 | `#9A9A9A` | `#9A9A9A` | neutral (SEED value; note prototype uses `#999`) |
-| `grade-good` | grade 3 | `#7D56F4` | `#7D56F4` | brand |
-| `grade-easy` | grade 4 | `#9F80FF` | `#9F80FF` | light/cool |
-| `success` | streak, "all caught up" | `#5BD6A0` | `#5BD6A0` | use sparingly |
+| `accent` | primary — brand, focus, hero | `#FF5FAF` | `#FF5FAF` | constant; Charm hot pink |
+| `accent2` | secondary — palette mode, correct | `#A550DF` | `#A550DF` | constant; electric violet |
+| `text` | primary reading | `#EDEAF5` | `#221B2B` | adaptive |
+| `dim` | labels, counts, help keys | `#8B85A0` | `#6E667F` | adaptive; violet-tinted |
+| `dimmer` | separators, disabled, ghosts | `#2A2438` | `#C9C2D6` | adaptive |
+| `border-idle` | resting / unfocused border | `#2A2438` | `#C9C2D6` | adaptive |
+| `border-focus` | focused / hero border | `#FF5FAF` | `#FF5FAF` | = `accent` |
+| `grade-again` | grade 1 | `#FF5FAF` | `#FF5FAF` | hot; = `accent` |
+| `grade-hard` | grade 2 | `#8B85A0` | `#8B85A0` | neutral; = `dim` |
+| `grade-good` | grade 3 | `#A550DF` | `#A550DF` | = `accent2` |
+| `grade-easy` | grade 4 | `#00E5C0` | `#00E5C0` | cool aqua |
+| `success` | streak, session complete, "all caught up" | `#ECFD65` | `#ECFD65` | acid lime — the single reward pop |
 | `warning` | reschedule / soft caution | `#E0A458` | `#E0A458` | **extension** |
-| `error` | hard failure, compile error bar | `#F25D94` | `#F25D94` | = `accent2` |
-| `info` | links, hints | `#9F80FF` | `#9F80FF` | = `grade-easy` |
-| `match` | fuzzy-match runes in palette | `#7D56F4` | `#7D56F4` | bold over `dim` |
-| `sel-row` | single active-row fill (lists/palette only) | `#241F38` | `#ECE7FB` | **extension**, adaptive, row-only |
+| `error` | hard failure, compile error bar | `#FF5FAF` | `#FF5FAF` | = `accent` |
+| `info` | links, hints | `#00E5C0` | `#00E5C0` | = `grade-easy` |
+| `match` | fuzzy-match runes in palette | `#FF5FAF` | `#FF5FAF` | = `accent`; bold over `dim` |
+| `sel-row` | single active-row fill (lists/palette only) | `#241B2E` | `#FBE7F3` | **extension**, adaptive, row-only |
 
 ### `theme.go` — the canonical token module
 
@@ -57,32 +61,32 @@ func adapt(dark, light string) lipgloss.AdaptiveColor {
 }
 
 var (
-	Accent  = adapt("#7D56F4", "#7D56F4")
-	Accent2 = adapt("#F25D94", "#F25D94")
+	Accent  = adapt("#FF5FAF", "#FF5FAF") // Charm hot pink
+	Accent2 = adapt("#A550DF", "#A550DF") // electric violet
 
-	Text   = adapt("#DDDDDD", "#1C1C1C")
-	Dim    = adapt("#666666", "#6E6E6E")
-	Dimmer = adapt("#3A3A3A", "#BCBCBC")
+	Text   = adapt("#EDEAF5", "#221B2B")
+	Dim    = adapt("#8B85A0", "#6E667F")
+	Dimmer = adapt("#2A2438", "#C9C2D6")
 
-	BorderIdle  = adapt("#3A3A3A", "#CFCFCF")
+	BorderIdle  = adapt("#2A2438", "#C9C2D6")
 	BorderFocus = Accent
 
 	Grade = [4]lipgloss.AdaptiveColor{
-		adapt("#F25D94", "#F25D94"), // again
-		adapt("#9A9A9A", "#9A9A9A"), // hard
-		adapt("#7D56F4", "#7D56F4"), // good
-		adapt("#9F80FF", "#9F80FF"), // easy
+		Accent,                       // again — hot pink
+		Dim,                          // hard  — neutral
+		Accent2,                      // good  — violet
+		adapt("#00E5C0", "#00E5C0"),  // easy  — aqua
 	}
 
-	Success = adapt("#5BD6A0", "#5BD6A0")
+	Success = adapt("#ECFD65", "#ECFD65") // acid lime — spent once
 	Warning = adapt("#E0A458", "#E0A458")
-	Error   = Accent2
+	Error   = Accent
 	Info    = Grade[3]
-	SelRow  = adapt("#241F38", "#ECE7FB")
+	SelRow  = adapt("#241B2E", "#FBE7F3")
 )
 ```
 
-Migration note: the prototype hardcodes `lipgloss.Color(...)` in `ui.go`. The design system replaces those with `theme.*` `AdaptiveColor` tokens so the app works on light terminals; `colorHard` also moves from `#999999` to the SEED-canonical `#9A9A9A`.
+Migration note: `ui.go` now carries the Charm Native values directly as `lipgloss.Color(...)` (`colorPink`, `colorViolet`, `colorAqua`, `colorLime`, `colorText`, `colorDim`, `colorDimmer`, `colorHard`). The remaining step is to lift them into this `theme` package as `AdaptiveColor` tokens so the app also works on light terminals.
 
 ### Grade ramp is a temperature ramp
 
@@ -90,11 +94,11 @@ The four grades are ordered as a deliberate hue journey, so a glance reads the a
 
 ```
 Again ──────── Hard ──────── Good ──────── Easy
-#F25D94        #9A9A9A       #7D56F4       #9F80FF
-hot/penalty    neutral       brand/correct  cool/light
+#FF5FAF        #8B85A0       #A550DF       #00E5C0
+hot/penalty    neutral       correct        cool/light
 ```
 
-Magenta = "again / attention / error" everywhere in the app (one hue, one meaning). Purple = "correct / brand / focus." This is why `error` reuses `accent2` and `grade-good` reuses `accent`: fewer hues, more meaning per hue.
+Pink = "attention / again / error" **and** the brand hue for focus and the wordmark; violet = "correct." This is why `error` and `grade-again` both reuse `accent`, and `grade-good` reuses `accent2`: fewer hues, more meaning per hue. The one deliberate tradeoff is that the hero's focus border shares pink with the Again pill — they never compete, because the border frames the content region while the pill sits inside it. Lime appears nowhere on this ramp: it is reserved for the reward moments (session complete, streak), so it keeps its impact.
 
 ### Light/dark adaptation rules
 
@@ -145,7 +149,7 @@ Combine weight × brightness × hue into a fixed ladder. Do not invent tiers per
 
 ### The one-hero rule (and how the Cockpit obeys it)
 
-Full-strength emphasis = **bold + primary accent `#7D56F4` at full brightness**. It is reserved for the single most important thing in the *content region* of each screen:
+Full-strength emphasis = **bold + primary accent `#FF5FAF` at full brightness**. It is reserved for the single most important thing in the *content region* of each screen:
 
 - Deck list → the cursored deck row.
 - Review/question → the question (as `body` bold, not accent — the border carries focus).
@@ -561,7 +565,7 @@ Every screen designs its empty, loading, error, and fallback states — they are
    ╭─ 1 Again ─╮   ╭─ 2 Hard ─╮   ╭─ 3 Good ─╮   ╭─ 4 Easy ─╮
    │    10m    │   │    14d   │   │    28d   │   │    36d   │        ← next-interval preview, srs.Preview
    ╰───────────╯   ╰──────────╯   ╰──────────╯   ╰──────────╯
-     Again #F25D94   Hard #9A9A9A   Good #7D56F4   Easy #9F80FF      ← pills border-hued by grade ramp
+     Again #FF5FAF   Hard #8B85A0   Good #A550DF   Easy #00E5C0      ← pills border-hued by grade ramp
 
   space flip · 1–4 grade · v layout · / find · : palette · q quit
 ```
@@ -614,7 +618,7 @@ Every screen designs its empty, loading, error, and fallback states — they are
               │   ────────────────────────────────         │
               │   again-rate  ····················   7%    │
               │   retention   ····················  93%    │
-              │   streak      ····················  12  ◆  │   ← streak: soft green #5BD6A0, spent once
+              │   streak      ····················  12  ◆  │   ← streak: acid lime #ECFD65, spent once
               │                                            │      ◆ end mark: purple, spent once
               ╰────────────────────────────────────────────╯
 
