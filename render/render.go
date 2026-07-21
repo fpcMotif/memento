@@ -73,6 +73,10 @@ type Request struct {
 }
 
 // Artifact is protocol-agnostic; the transport layer frames it for a terminal.
+//
+// Data is READ-ONLY once returned. A cached artifact hands the same backing
+// array to every caller, so mutating it would corrupt the bytes every later
+// reader sees and leave the on-disk copy disagreeing with memory.
 type Artifact struct {
 	Format   Format
 	Data     []byte // PNG bytes, SVG text, or (Tier-5) the source itself

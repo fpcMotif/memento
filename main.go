@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -63,6 +65,7 @@ type model struct {
 	theme    render.Theme
 	cell     render.CellMetrics
 	mathOut  map[mathKey]string // placed output per rendered math field
+	pending  map[mathKey]bool   // renders dispatched but not yet resolved
 }
 
 func initialModel() model {
@@ -78,8 +81,14 @@ func initialModel() model {
 		cell:       render.DetectCellMetrics(),
 		theme:      render.Theme{Ink: "#EDEAF5", Dark: true}, // Charm Native text ink
 		mathOut:    map[mathKey]string{},
+		pending:    map[mathKey]bool{},
 	}
 }
+
+// prefetchDepth is how far ahead of the current card formulas are rendered. A
+// compile costs about 200ms, so the work has to start well before the user asks
+// to see the result.
+const prefetchDepth = 3
 
 // pickRenderer compiles math only when the terminal can actually display an
 // image and a compiler is installed. Otherwise the source floor is both correct
@@ -92,10 +101,39 @@ func pickRenderer(caps render.Capabilities) render.Renderer {
 	if err != nil {
 		return render.SourceRenderer{}
 	}
+	runner := render.ExecRunner{}
+	cache := render.NewCache(render.CacheConfig{
+		Dir:             mathCacheDir(os.Getenv),
+		CompilerVersion: compilerVersion(runner, bin),
+		Fonts:           "system", // until a math font is bundled and pinned
+	})
 	return render.Router{
-		Typst:    render.TypstRenderer{Bin: bin, Runner: render.ExecRunner{}},
+		Typst:    render.NewCachingRenderer(render.TypstRenderer{Bin: bin, Runner: runner}, cache),
 		Fallback: render.SourceRenderer{}, // TeX keeps the floor until its ticket
 	}
+}
+
+func mathCacheDir(env func(string) string) string {
+	base := env("XDG_CACHE_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "" // no disk tier; memory still caches
+		}
+		base = filepath.Join(home, ".cache")
+	}
+	return filepath.Join(base, "memento", "math")
+}
+
+// compilerVersion pins cached pixels to the compiler that produced them, so an
+// upgrade invalidates entries instead of serving the old release's glyphs. It
+// goes through the CommandRunner seam like every other subprocess call.
+func compilerVersion(runner render.CommandRunner, bin string) string {
+	out, err := runner.Run(context.Background(), bin, []string{"--version"}, nil)
+	if err != nil {
+		return "unknown"
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // mathKey identifies one rendered field: a card's question or answer side.
@@ -159,16 +197,56 @@ func (m model) renderSide(card srs.Card, side reviewSide) tea.Cmd {
 	return renderCmd(m.renderer, m.caps, mathKey{cardID: card.ID, side: side}, req)
 }
 
+// prefetchCmds renders the current card's question *and* answer, plus the next
+// few cards, so flipping lands on a finished image instead of starting a
+// ~200ms compile at the exact moment of the reveal.
+func (m model) prefetchCmds() tea.Cmd {
+	cur, ok := m.session.Current()
+	if !ok {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, card := range append([]srs.Card{cur}, m.session.Upcoming(prefetchDepth)...) {
+		for _, side := range []reviewSide{sideQuestion, sideAnswer} {
+			key := mathKey{cardID: card.ID, side: side}
+			// Prefetch re-fires as the queue advances, so skip anything already
+			// rendered or already dispatched — otherwise each wave re-issues
+			// commands for work that is done or still running.
+			if _, done := m.mathOut[key]; done {
+				continue
+			}
+			if _, inFlight := m.pending[key]; inFlight {
+				continue
+			}
+			if cmd := m.renderSide(card, side); cmd != nil {
+				// Record whether this render will land as an image. Deciding it
+				// here, where the request is built, keeps the view a pure
+				// lookup and stops the source floor being hidden needlessly.
+				m.pending[key] = m.caps.Graphics != render.GraphicsNone
+				cmds = append(cmds, cmd)
+			}
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
 // fieldText resolves what to show for a card side: the source for plain text,
-// or the rendered/placed output for a math field (falling back to the source
-// until the async render lands).
+// or the rendered/placed output for a math field.
 func (m model) fieldText(card srs.Card, side reviewSide) string {
 	src, dialect := fieldSource(card, side)
 	if !dialect.IsMath() {
 		return src
 	}
-	if out, ok := m.mathOut[mathKey{cardID: card.ID, side: side}]; ok {
+	key := mathKey{cardID: card.ID, side: side}
+	if out, ok := m.mathOut[key]; ok {
 		return out
+	}
+	if expectsImage := m.pending[key]; expectsImage {
+		// An image is in flight. Showing the source would flash raw markup and
+		// then jump as the taller image replaced it; a quiet placeholder keeps
+		// the reveal calm, and prefetch makes it rare. A pending *text* render
+		// falls through: the source is the floor and hiding it buys nothing.
+		return "…"
 	}
 	return src
 }
@@ -180,8 +258,22 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		resized := m.width != msg.Width
 		m.width = msg.Width
 		m.height = msg.Height
+		if !resized {
+			return m, nil
+		}
+		// Width feeds the render request and therefore the cache key, but
+		// rendered output is filed under {card, side} only. Without dropping it
+		// here, cards rendered before the resize would keep their old-width
+		// images while newly prefetched ones used the new width. Re-rendering
+		// is cheap: the artifacts for this width are very likely cached.
+		clear(m.mathOut)
+		clear(m.pending)
+		if m.screen == screenReview {
+			return m, m.prefetchCmds()
+		}
 		return m, nil
 
 	case tea.KeyMsg:
@@ -189,12 +281,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case mathReadyMsg:
 		m.mathOut[msg.key] = msg.out
+		delete(m.pending, msg.key)
 		return m, nil
 
 	case mathErrMsg:
-		// SourceRenderer never errors in T1; if a future renderer does, the
-		// source is the always-correct floor. Dim diagnostics arrive in T6.
+		// A failed compile falls back to the source, which is always correct.
+		// Dim diagnostics arrive with the graceful-states ticket.
 		m.mathOut[msg.key] = msg.source
+		delete(m.pending, msg.key)
 		return m, nil
 	}
 
@@ -231,15 +325,14 @@ func (m model) handleDecksKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.now = time.Now()
 		session := srs.NewSession(Decks[m.deckCursor].Cards, m.now, 10)
-		cur, ok := session.Current()
-		if !ok {
+		if _, ok := session.Current(); !ok {
 			return m, nil // nothing due, nothing new — stay on decks
 		}
 		m.activeDeck = m.deckCursor
 		m.session = session
 		m.side = sideQuestion
 		m.screen = screenReview
-		return m, m.renderSide(cur, sideQuestion)
+		return m, m.prefetchCmds()
 	}
 	return m, nil
 }
@@ -257,9 +350,9 @@ func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case " ", "enter":
 		if m.side == sideQuestion {
 			m.side = sideAnswer
-			if card, ok := m.session.Current(); ok {
-				return m, m.renderSide(card, sideAnswer)
-			}
+			// Prefetch has almost certainly rendered this already; the call is
+			// a no-op then, and a safety net if it somehow has not.
+			return m, m.prefetchCmds()
 		}
 	case "1", "2", "3", "4":
 		if m.side != sideAnswer {
@@ -269,13 +362,13 @@ func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.now = time.Now()
 		m.session = m.session.Answer(g, m.now)
 		m.side = sideQuestion
-		cur, ok := m.session.Current()
-		if !ok {
+		if _, ok := m.session.Current(); !ok {
 			m.syncFinished()
 			m.screen = screenSummary
 			return m, nil
 		}
-		return m, m.renderSide(cur, sideQuestion)
+		// Advancing exposes new cards at the frontier; render ahead again.
+		return m, m.prefetchCmds()
 	}
 	return m, nil
 }

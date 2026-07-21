@@ -243,6 +243,20 @@ func (s Session) Current() (Card, bool) {
 	return s.queue[0], true
 }
 
+// Upcoming returns up to n cards queued behind the current one. It exists so
+// callers can do work ahead of time — rendering a formula before the user asks
+// to see it — without giving them the queue itself to mutate.
+func (s Session) Upcoming(n int) []Card {
+	if n <= 0 || len(s.queue) <= 1 {
+		return nil
+	}
+	rest := s.queue[1:]
+	if len(rest) > n {
+		rest = rest[:n]
+	}
+	return append([]Card(nil), rest...)
+}
+
 // Answer grades the current card and returns the updated session. Again
 // requeues the card later in the queue instead of removing it.
 func (s Session) Answer(g Grade, now time.Time) Session {

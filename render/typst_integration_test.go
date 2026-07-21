@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"memento/content"
 )
@@ -61,5 +62,51 @@ func TestTypstRenderAgainstRealBinary(t *testing.T) {
 	placed := Place(art, Capabilities{Graphics: GraphicsKitty})
 	if !strings.HasPrefix(placed, "\x1b_G") {
 		t.Errorf("placed output is not a Kitty APC sequence: %.20q", placed)
+	}
+}
+
+// The point of the cache is perceived latency: a compile costs ~200ms, which is
+// long enough to see as a flash at the moment of the reveal. A warm hit must be
+// in a different league, not merely faster.
+func TestCacheMakesTheSecondRenderInstant(t *testing.T) {
+	bin, err := exec.LookPath("typst")
+	if err != nil {
+		t.Skip("typst not installed; skipping real-compiler integration test")
+	}
+
+	r := NewCachingRenderer(
+		TypstRenderer{Bin: bin, Runner: ExecRunner{}},
+		NewCache(CacheConfig{Dir: t.TempDir(), CompilerVersion: "integration"}),
+	)
+	req := Request{
+		Dialect: content.Typst,
+		Source:  `$ sum_(n=1)^oo 1/n^2 = pi^2/6 $`,
+		Theme:   Theme{Ink: "#EDEAF5", Dark: true},
+		Cell:    CellMetrics{WidthPx: 8, HeightPx: 17},
+		WidthPx: 640,
+		Format:  FormatPNG,
+	}
+
+	start := time.Now()
+	if _, err := r.Render(context.Background(), req); err != nil {
+		t.Fatalf("cold render: %v", err)
+	}
+	cold := time.Since(start)
+
+	start = time.Now()
+	warm, err := r.Render(context.Background(), req)
+	if err != nil {
+		t.Fatalf("warm render: %v", err)
+	}
+	warmDur := time.Since(start)
+
+	t.Logf("cold %v -> warm %v", cold, warmDur)
+	// An absolute bound rather than a ratio: a map-and-file lookup cannot take
+	// milliseconds, and a ratio would flake on a loaded machine.
+	if warmDur > 10*time.Millisecond {
+		t.Errorf("warm render took %v; a cache hit should be sub-millisecond (cold was %v)", warmDur, cold)
+	}
+	if warm.WidthPx == 0 || len(warm.Data) == 0 {
+		t.Error("cached artifact came back empty")
 	}
 }
