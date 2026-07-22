@@ -5,18 +5,30 @@ import (
 
 	"memento/content"
 	"memento/srs"
+	"memento/store"
 )
 
-var now = time.Now()
+// Deck is store.Deck under the name the rest of the app uses. Aliasing it
+// here means call sites in main.go and ui.go never have to say "store." for
+// a type that, to them, isn't a storage concern.
+type Deck = store.Deck
 
-type Deck struct {
-	Name  string
-	Cards []srs.Card
-}
-
+// Decks is the deck list the UI reads. init() seeds it with the compiled-in
+// sample content so a model built without a store — every test in this
+// package — sees exactly what the prototype always shipped. main() replaces
+// it after opening the collection: first-run seeds this same sample content
+// into the store, every later run loads what's actually been reviewed.
 var Decks []Deck
 
 func init() {
+	Decks = sampleDecks(time.Now())
+}
+
+// sampleDecks builds the hand-tuned sample content: three plain-text decks
+// plus a maths deck that exercises the render seam. It is both the app's
+// compiled-in default and the collection's first-run seed — one definition,
+// so the two can never drift apart.
+func sampleDecks(now time.Time) []Deck {
 	// Deck 1: Go stdlib (10 cards)
 	goStdlibCards := []srs.Card{
 		srs.NewCard(1, "What does strings.Contains do?", "Returns true if a string contains a substring", now),
@@ -167,7 +179,7 @@ func init() {
 	calcCards[2].Interval = 9 * 24 * time.Hour
 	calcCards[2].Reps = 7
 
-	Decks = []Deck{
+	return []Deck{
 		{Name: "Go stdlib", Cards: goStdlibCards},
 		{Name: "Japanese N5", Cards: japaneseCards},
 		{Name: "Unix flags", Cards: unixCards},

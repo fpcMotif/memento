@@ -1,6 +1,9 @@
 package srs
 
 import (
+	"os/exec"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,5 +50,21 @@ func TestUpcomingDoesNotAliasTheQueue(t *testing.T) {
 
 	if again := s.Upcoming(1); again[0].ID != 2 {
 		t.Errorf("mutating the returned slice changed the session queue (id=%d)", again[0].ID)
+	}
+}
+
+// srs is the keepable core precisely because it depends on nothing but its
+// own inputs. A storage or render import here would mean the scheduler could
+// no longer be reused, tested or rewritten around independently of either.
+func TestPackageDependsOnNeitherStoreNorRenderer(t *testing.T) {
+	out, err := exec.Command("go", "list", "-f", `{{join .Deps "\n"}}`, "memento/srs").Output()
+	if err != nil {
+		t.Skipf("go list unavailable: %v", err)
+	}
+	deps := strings.Split(strings.TrimSpace(string(out)), "\n")
+	for _, forbidden := range []string{"memento/store", "memento/render", "database/sql", "net", "net/http"} {
+		if slices.Contains(deps, forbidden) {
+			t.Errorf("srs depends on %s; the scheduler must stay pure of storage and I/O", forbidden)
+		}
 	}
 }

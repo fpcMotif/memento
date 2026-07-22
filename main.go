@@ -15,6 +15,7 @@ import (
 	"memento/content"
 	"memento/render"
 	"memento/srs"
+	"memento/store"
 )
 
 // screen identifies which top-level view is active.
@@ -66,6 +67,10 @@ type model struct {
 	cell     render.CellMetrics
 	mathOut  map[mathKey]string // placed output per rendered math field
 	pending  map[mathKey]bool   // renders dispatched but not yet resolved
+
+	// store persists answers as they happen. nil in tests and dumps, which
+	// build a model without opening a collection — every write guards on it.
+	store store.Store
 }
 
 func initialModel() model {
@@ -123,6 +128,67 @@ func mathCacheDir(env func(string) string) string {
 		base = filepath.Join(home, ".cache")
 	}
 	return filepath.Join(base, "memento", "math")
+}
+
+// collectionPath resolves where the persistent collection lives, mirroring
+// mathCacheDir's XDG lookup one directory over: data, not cache, because a
+// review history is not disposable.
+func collectionPath(env func(string) string) string {
+	base := env("XDG_DATA_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "" // openCollection falls back to an in-memory store
+		}
+		base = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(base, "memento", "collection.db")
+}
+
+// openCollection opens the persistent store, seeding it with the sample
+// decks on a first run only, and loads its decks into the package-level
+// Decks so the rest of the app reads real, evolving state instead of the
+// compiled-in default that init() left there. When no writable path can be
+// resolved it opens an in-memory collection instead of failing outright —
+// review still works for the session, it just doesn't survive a restart.
+func openCollection() (store.Store, error) {
+	path := collectionPath(os.Getenv)
+	if path != "" {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			path = ""
+		}
+	}
+	if path == "" {
+		fmt.Fprintln(os.Stderr, "memento: no writable data directory found — progress will not be saved between runs")
+		path = ":memory:"
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx := context.Background()
+	seeded, err := st.Seeded(ctx)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	if !seeded {
+		if err := st.Seed(ctx, sampleDecks(time.Now())); err != nil {
+			st.Close()
+			return nil, err
+		}
+	}
+
+	decks, err := st.LoadDecks(ctx)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	Decks = decks
+
+	return st, nil
 }
 
 // compilerVersion pins cached pixels to the compiler that produced them, so an
@@ -360,7 +426,12 @@ func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		g := keyToGrade(msg.String())
 		m.now = time.Now()
+		before, ok := m.session.Current()
+		if !ok {
+			return m, nil
+		}
 		m.session = m.session.Answer(g, m.now)
+		m.persistAnswer(before, g, m.now)
 		m.side = sideQuestion
 		if _, ok := m.session.Current(); !ok {
 			m.syncFinished()
@@ -384,8 +455,35 @@ func (m model) handleSummaryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// syncFinished writes the session's finished cards back into the active deck
-// so deck-list due/new counts stay live across sessions. In-memory only.
+// persistAnswer writes one graded card's new scheduling state and a matching
+// review-history entry to disk, so a crash right after this keypress costs at
+// most the card the reviewer has not yet answered. It runs on every grade,
+// not only at session end, which is what makes that guarantee true; syncing
+// the in-memory Decks slice still happens separately, once, when the session
+// ends (syncFinished), since that copy only needs to be right when the deck
+// list is next drawn.
+//
+// A write failure is logged, not surfaced as a blocking error: the session
+// already holds the answer, so review keeps going, and the same card's next
+// answer gets another chance to persist. It has no UI to report through yet.
+func (m model) persistAnswer(before srs.Card, g srs.Grade, now time.Time) {
+	if m.store == nil {
+		return
+	}
+	// Apply is pure, so recomputing it here — rather than threading through
+	// what Session.Answer already derived internally — cannot disagree with
+	// it: same (before, g, now) in, same card out. That keeps persistence
+	// decoupled from Session's queue bookkeeping (Answer returns a Session,
+	// not the graded card, and Again requeues rather than finishing it).
+	after := srs.Apply(before, g, now)
+	if err := m.store.AnswerCard(context.Background(), before, after, g, now); err != nil {
+		fmt.Fprintln(os.Stderr, "memento: failed to persist review:", err)
+	}
+}
+
+// syncFinished writes the session's finished cards back into the active
+// deck's in-memory copy so the deck list's due/new counts are right the
+// moment the reviewer sees it again, without a round trip to the store.
 func (m model) syncFinished() {
 	if m.activeDeck < 0 || m.activeDeck >= len(Decks) {
 		return
@@ -427,7 +525,17 @@ func (m model) View() string {
 }
 
 func main() {
-	p := tea.NewProgram(initialModel(), tea.WithAltScreen())
+	st, err := openCollection()
+	if err != nil {
+		fmt.Println("error opening collection:", err)
+		os.Exit(1)
+	}
+	defer st.Close()
+
+	m := initialModel()
+	m.store = st
+
+	p := tea.NewProgram(m, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Println("error running memento:", err)
 	}
