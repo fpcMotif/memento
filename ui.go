@@ -322,7 +322,7 @@ func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckNam
 		Render(cardBody)
 
 	statLines := []string{
-		boldStyle.Foreground(theme.Accent).Render("session"),
+		boldStyle.Foreground(theme.Text).Render("session"),
 		fmt.Sprintf("remaining  %d", stats.Remaining),
 		fmt.Sprintf("done       %d", stats.Done),
 		fmt.Sprintf("again      %d", stats.Again),
@@ -330,7 +330,7 @@ func renderCockpit(m model, card srs.Card, front, back string, w, h int, deckNam
 		fmt.Sprintf("again %-3d hard %d", stats.PerGrade[0], stats.PerGrade[1]),
 		fmt.Sprintf("good  %-3d easy %d", stats.PerGrade[2], stats.PerGrade[3]),
 		"",
-		boldStyle.Foreground(theme.Accent2).Render("card"),
+		boldStyle.Foreground(theme.Text).Render("card"),
 		fmt.Sprintf("ef       %.2f", card.EF),
 		fmt.Sprintf("ivl      %s", srs.FormatIvl(card.Interval)),
 		fmt.Sprintf("lapses   %d", card.Lapses),
