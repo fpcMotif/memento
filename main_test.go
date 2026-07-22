@@ -6,18 +6,22 @@ import (
 	"time"
 
 	"memento/content"
+	"memento/explain"
 	"memento/render"
 	"memento/srs"
 )
 
-// testModel pins the render pipeline to the source floor. initialModel probes
-// the real terminal, so without this the results would differ depending on
-// whether the suite runs inside Ghostty/Kitty.
+// testModel pins the render pipeline to the source floor, and the explainer
+// to the always-available "not configured" floor. initialModel probes the
+// real terminal and environment, so without this the results would differ
+// depending on whether the suite runs inside Ghostty/Kitty or with
+// MEMENTO_EXPLAIN_CMD set on the host.
 func testModel() model {
 	m := initialModel()
 	m.renderer = render.SourceRenderer{}
 	m.caps = render.Capabilities{Graphics: render.GraphicsNone}
 	m.cell = render.CellMetrics{}
+	m.explainer = explain.NotConfiguredExplainer{}
 	return m
 }
 

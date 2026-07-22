@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"memento/content"
+	"memento/explain"
 	"memento/render"
 	"memento/srs"
 )
@@ -66,6 +67,17 @@ type model struct {
 	cell     render.CellMetrics
 	mathOut  map[mathKey]string // placed output per rendered math field
 	pending  map[mathKey]bool   // renders dispatched but not yet resolved
+
+	// "ask for an explanation" — a focus-owning overlay beside the card. See
+	// the explainPanelState doc comment for the state machine.
+	explainer     explain.Explainer
+	explainPanel  explainPanelState
+	explainReq    explain.Request
+	explainMD     string
+	explainErrMsg string
+	explainScroll int
+	explainSeq    int // invalidates a response that arrives after cancel/dismiss
+	explainCancel context.CancelFunc
 }
 
 func initialModel() model {
@@ -82,6 +94,7 @@ func initialModel() model {
 		theme:      render.Theme{Ink: "#EDEAF5", Dark: true}, // Charm Native text ink
 		mathOut:    map[mathKey]string{},
 		pending:    map[mathKey]bool{},
+		explainer:  explain.Pick(os.Getenv, exec.LookPath),
 	}
 }
 
@@ -290,6 +303,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mathOut[msg.key] = msg.source
 		delete(m.pending, msg.key)
 		return m, nil
+
+	case explainReadyMsg, explainFailMsg:
+		return m.explainUpdate(msg), nil
 	}
 
 	return m, nil
@@ -338,6 +354,13 @@ func (m model) handleDecksKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// The explain overlay is a focus owner (DESIGN.md §7): while it is open,
+	// review's own keys do not fire at all, which is what makes "asking
+	// never advances the session" true by construction.
+	if m.explainPanel != explainHidden {
+		return m.handleExplainKey(msg)
+	}
+
 	switch msg.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -347,6 +370,8 @@ func (m model) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.activeDeck = -1
 	case "v":
 		m.variant = (m.variant + 1) % variantCount
+	case "a":
+		return m.startExplain(), nil
 	case " ", "enter":
 		if m.side == sideQuestion {
 			m.side = sideAnswer

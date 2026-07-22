@@ -56,6 +56,22 @@ func TestDumpScreens(t *testing.T) {
 		return m
 	}
 
+	explaining := func(state explainPanelState) model {
+		m := review(sideAnswer, variantZen)
+		m = m.startExplain() // builds explainReq from the current card's raw source
+		m.explainPanel = state
+		switch state {
+		case explainShown:
+			m.explainMD = "## Why this works\n\nThe Gaussian integral squares to a polar-coordinate " +
+				"double integral that separates cleanly, which is the standard trick:\n\n" +
+				"- switch to polar coordinates\n- the Jacobian contributes `r`\n- integrate `r` first\n\n" +
+				"That is a longer explanation than the panel's default height, on purpose, to check scrolling."
+		case explainErrored:
+			m.explainErrMsg = "no assistant configured · set MEMENTO_EXPLAIN_CMD"
+		}
+		return m
+	}
+
 	shots := []struct {
 		name string
 		m    model
@@ -63,6 +79,10 @@ func TestDumpScreens(t *testing.T) {
 		{"1. Deck list", base()},
 		{"2. Review — question (Zen)", review(sideQuestion, variantZen)},
 		{"3. Review — answer (Zen)", review(sideAnswer, variantZen)},
+		{"3a. Explain — confirm", explaining(explainConfirming)},
+		{"3b. Explain — loading", explaining(explainLoading)},
+		{"3c. Explain — shown", explaining(explainShown)},
+		{"3d. Explain — errored", explaining(explainErrored)},
 		{"4. Review — answer (Cockpit)", review(sideAnswer, variantCockpit)},
 		{"5. Review — answer (Ticker)", review(sideAnswer, variantTicker)},
 		{"6. Summary", summary()},

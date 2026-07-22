@@ -25,10 +25,17 @@ Requires Go 1.26+. Built on [Bubble Tea](https://github.com/charmbracelet/bubble
 | --------- | ----------------------------- |
 | `space`   | flip card                     |
 | `1`–`4`   | grade (Again / Hard / Good / Easy) |
+| `a`       | ask for an explanation of the current card |
 | `v`       | cycle review layout           |
 | `↑↓` / `jk`| move in deck list            |
 | `esc`     | back to decks                 |
 | `q`       | quit                          |
+
+Asking for an explanation (`a`) shows exactly what would be sent and waits for confirmation
+before anything leaves the machine. It opens beside the card rather than replacing it, never
+grades or advances the session, and any card scheduling state is untouched either way.
+Configure the assistant via `MEMENTO_EXPLAIN_CMD` (binary + args, e.g. `claude -p`); with it
+unset, asking shows a plain "no assistant configured" message and review continues normally.
 
 ## Three review layouts
 
@@ -67,8 +74,10 @@ AI-native, beautiful, and plugged into the tools you already think in?**
 
 ### 🧠 Intelligence — AI-native, not AI-bolted-on
 
+- [x] **"Explain this card"** — ask for an explanation without leaving the review session (`a`);
+      grounding an explanation in a card's own imported notebook is still open.
 - [ ] **AI card generation & refinement** — turn notes, PDFs, and prose into good cards; cloze
-      suggestions; auto-grading of typed answers; "explain this card."
+      suggestions; auto-grading of typed answers.
 - [ ] **OCR ingestion** — pull cards from images, screenshots, and scanned handwriting.
 - [ ] **NotebookLM integration** — study directly from
       [NotebookLM](https://notebooklm.google) notebooks and generated material (via `notebooklm-py`).
