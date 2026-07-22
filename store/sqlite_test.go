@@ -252,12 +252,19 @@ func TestAnswerCardPersistsStateAndHistoryTogether(t *testing.T) {
 		t.Errorf("persisted card = %+v, want %+v", got, after)
 	}
 
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_log WHERE card_id = ?`, before.ID).Scan(&n); err != nil {
-		t.Fatalf("counting review_log: %v", err)
+	history, err := s.ReviewHistory(ctx, before.ID)
+	if err != nil {
+		t.Fatalf("ReviewHistory: %v", err)
 	}
-	if n != 1 {
-		t.Errorf("review_log rows for card = %d, want 1", n)
+	if len(history) != 1 {
+		t.Fatalf("review history for card = %d entries, want 1", len(history))
+	}
+	entry := history[0]
+	if entry.Grade != srs.Good || entry.StateBefore != before.State || entry.EFBefore != before.EF || entry.EFAfter != after.EF {
+		t.Errorf("history entry = %+v, want grade=Good state_before=%v ef %v->%v", entry, before.State, before.EF, after.EF)
+	}
+	if !entry.ReviewedAt.Equal(reviewedAt) {
+		t.Errorf("history entry reviewed_at = %v, want %v", entry.ReviewedAt, reviewedAt)
 	}
 }
 
@@ -273,8 +280,9 @@ func TestReviewHistoryAccumulatesAcrossAnswers(t *testing.T) {
 		t.Fatalf("Seed: %v", err)
 	}
 
+	grades := []srs.Grade{srs.Good, srs.Again, srs.Hard}
 	cur := c
-	for _, g := range []srs.Grade{srs.Good, srs.Again, srs.Hard} {
+	for _, g := range grades {
 		next := srs.Apply(cur, g, now)
 		if err := s.AnswerCard(ctx, cur, next, g, now); err != nil {
 			t.Fatalf("AnswerCard(%v): %v", g, err)
@@ -282,12 +290,17 @@ func TestReviewHistoryAccumulatesAcrossAnswers(t *testing.T) {
 		cur = next
 	}
 
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_log WHERE card_id = ?`, c.ID).Scan(&n); err != nil {
-		t.Fatalf("counting review_log: %v", err)
+	history, err := s.ReviewHistory(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("ReviewHistory: %v", err)
 	}
-	if n != 3 {
-		t.Errorf("review_log rows = %d, want 3", n)
+	if len(history) != len(grades) {
+		t.Fatalf("review history entries = %d, want %d", len(history), len(grades))
+	}
+	for i, want := range grades {
+		if history[i].Grade != want {
+			t.Errorf("history[%d].Grade = %v, want %v (history must stay in the order answers happened)", i, history[i].Grade, want)
+		}
 	}
 }
 
@@ -304,12 +317,12 @@ func TestAnswerCardUnknownCardFailsAtomically(t *testing.T) {
 		t.Fatal("expected an error answering a card that was never seeded")
 	}
 
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_log`).Scan(&n); err != nil {
-		t.Fatalf("counting review_log: %v", err)
+	history, err := s.ReviewHistory(ctx, ghost.ID)
+	if err != nil {
+		t.Fatalf("ReviewHistory: %v", err)
 	}
-	if n != 0 {
-		t.Errorf("review_log rows = %d, want 0 (the failed write must not leave a history row)", n)
+	if len(history) != 0 {
+		t.Errorf("review history entries = %d, want 0 (the failed write must not leave a history row)", len(history))
 	}
 }
 
@@ -343,12 +356,12 @@ func TestAnswerCardRollsBackCardUpdateWhenHistoryWriteFails(t *testing.T) {
 		t.Errorf("card after a failed answer = %+v, want it unchanged at %+v (the card update must roll back too)", got, before)
 	}
 
-	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_log`).Scan(&n); err != nil {
-		t.Fatalf("counting review_log: %v", err)
+	history, err := s.ReviewHistory(ctx, before.ID)
+	if err != nil {
+		t.Fatalf("ReviewHistory: %v", err)
 	}
-	if n != 0 {
-		t.Errorf("review_log rows = %d, want 0", n)
+	if len(history) != 0 {
+		t.Errorf("review history entries = %d, want 0", len(history))
 	}
 }
 

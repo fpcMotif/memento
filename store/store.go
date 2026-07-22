@@ -29,6 +29,18 @@ type Deck struct {
 	Cards []srs.Card
 }
 
+// ReviewEntry is one row of a card's review history: the grade it was given
+// and its scheduling state on either side of that grade. It is what
+// AnswerCard appends and ReviewHistory reads back.
+type ReviewEntry struct {
+	CardID                        int
+	ReviewedAt                    time.Time
+	Grade                         srs.Grade
+	StateBefore                   srs.State
+	EFBefore, EFAfter             float64
+	IntervalBefore, IntervalAfter time.Duration
+}
+
 // Store is the persistence boundary between the review loop and disk.
 //
 // A card's content (front/back source and dialect) is stored on its note;
@@ -55,6 +67,10 @@ type Store interface {
 	// transaction, so an interruption between the two cannot leave them
 	// disagreeing.
 	AnswerCard(ctx context.Context, before, after srs.Card, grade srs.Grade, reviewedAt time.Time) error
+
+	// ReviewHistory returns a card's review history, oldest first — the
+	// record AnswerCard has been appending to every time it was graded.
+	ReviewHistory(ctx context.Context, cardID int) ([]ReviewEntry, error)
 
 	// Close releases the underlying database handle.
 	Close() error

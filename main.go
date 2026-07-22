@@ -159,6 +159,7 @@ func openCollection() (store.Store, error) {
 		}
 	}
 	if path == "" {
+		fmt.Fprintln(os.Stderr, "memento: no writable data directory found — progress will not be saved between runs")
 		path = ":memory:"
 	}
 
@@ -469,6 +470,11 @@ func (m model) persistAnswer(before srs.Card, g srs.Grade, now time.Time) {
 	if m.store == nil {
 		return
 	}
+	// Apply is pure, so recomputing it here — rather than threading through
+	// what Session.Answer already derived internally — cannot disagree with
+	// it: same (before, g, now) in, same card out. That keeps persistence
+	// decoupled from Session's queue bookkeeping (Answer returns a Session,
+	// not the graded card, and Again requeues rather than finishing it).
 	after := srs.Apply(before, g, now)
 	if err := m.store.AnswerCard(context.Background(), before, after, g, now); err != nil {
 		fmt.Fprintln(os.Stderr, "memento: failed to persist review:", err)

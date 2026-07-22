@@ -28,6 +28,27 @@ func TestMigrateFreshDatabaseReachesCurrentVersion(t *testing.T) {
 	}
 }
 
+// sync_state is dormant — nothing reads or writes it yet — but it must exist
+// from the first migration on, so a future sync tier never has to migrate
+// rows that were written before it could track their revisions.
+func TestMigrateCreatesTheDormantSyncStateTable(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "sync.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer db.Close()
+
+	if err := migrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	var name string
+	err = db.QueryRow(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sync_state'`).Scan(&name)
+	if err != nil {
+		t.Fatalf("sync_state table missing after migration: %v", err)
+	}
+}
+
 func TestMigrateIsIdempotent(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "twice.db"))
 	if err != nil {

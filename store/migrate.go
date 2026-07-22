@@ -70,6 +70,22 @@ var migrations = []string{
 			key   TEXT PRIMARY KEY,
 			value TEXT NOT NULL
 		);
+
+		-- Per-entity revision and deletion state for a later sync tier.
+		-- Nothing reads or writes this table yet — no code in this build
+		-- deletes a deck, note or card, let alone syncs one — but it is
+		-- present from this first migration on purpose: adding it once sync
+		-- actually exists would mean every row written before that point
+		-- has no revision to merge against. usn (update sequence number)
+		-- mirrors Anki's own field for the same purpose.
+		CREATE TABLE sync_state (
+			entity    TEXT NOT NULL,
+			entity_id INTEGER NOT NULL,
+			usn       INTEGER NOT NULL DEFAULT 0,
+			deleted   INTEGER NOT NULL DEFAULT 0,
+			op_log    TEXT,
+			PRIMARY KEY (entity, entity_id)
+		);
 	`,
 }
 

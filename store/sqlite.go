@@ -219,6 +219,40 @@ func (s *SQLiteStore) AnswerCard(ctx context.Context, before, after srs.Card, gr
 	return tx.Commit()
 }
 
+// ReviewHistory returns a card's review history, oldest first.
+func (s *SQLiteStore) ReviewHistory(ctx context.Context, cardID int) ([]ReviewEntry, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT reviewed_at_unix_ns, grade, state_before, ef_before, ef_after, interval_before_ns, interval_after_ns
+		FROM review_log
+		WHERE card_id = ?
+		ORDER BY id`, cardID)
+	if err != nil {
+		return nil, fmt.Errorf("store: loading review history for card %d: %w", cardID, err)
+	}
+	defer rows.Close()
+
+	var entries []ReviewEntry
+	for rows.Next() {
+		var (
+			e                       ReviewEntry
+			reviewedAtNano          int64
+			grade, stateBefore      int
+			ivlBeforeNS, ivlAfterNS int64
+		)
+		if err := rows.Scan(&reviewedAtNano, &grade, &stateBefore, &e.EFBefore, &e.EFAfter, &ivlBeforeNS, &ivlAfterNS); err != nil {
+			return nil, err
+		}
+		e.CardID = cardID
+		e.ReviewedAt = time.Unix(0, reviewedAtNano)
+		e.Grade = srs.Grade(grade)
+		e.StateBefore = srs.State(stateBefore)
+		e.IntervalBefore = time.Duration(ivlBeforeNS)
+		e.IntervalAfter = time.Duration(ivlAfterNS)
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
+}
+
 func updateCardTx(ctx context.Context, tx *sql.Tx, c srs.Card) error {
 	res, err := tx.ExecContext(ctx,
 		`UPDATE cards SET state = ?, ef = ?, interval_ns = ?, step = ?, reps = ?, lapses = ?, due_unix_nano = ?
