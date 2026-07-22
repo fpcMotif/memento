@@ -41,7 +41,7 @@ var (
 	boldStyle      = lipgloss.NewStyle().Bold(true)
 )
 
-const helpText = "space flip · 1-4 grade · v variant · esc decks · q quit"
+const helpText = "space flip · 1-4 grade · a ask · v variant · esc decks · q quit"
 
 var gradeLabels = [4]string{"1 Again", "2 Hard", "3 Good", "4 Easy"}
 var gradeColors = [4]lipgloss.Color{colorPink, colorHard, colorViolet, colorAqua}
@@ -168,8 +168,27 @@ func deckCounts(d Deck, now time.Time) (due, newCount int) {
 }
 
 func statusBar(m model, w int) string {
+	// The Zellij lesson: the bar always shows the keys valid in the current
+	// mode, and while the explain overlay owns focus that is its keys, not
+	// review's — 1-4 do nothing right now, so the bar must not claim they do.
+	if m.explainPanel != explainHidden {
+		return helpBar(w, explainHelpText(m.explainPanel))
+	}
 	label := fmt.Sprintf("variant %s · %s", variantLetter(m.variant), variantName(m.variant))
 	return helpBar(w, label+"  ·  "+helpText)
+}
+
+func explainHelpText(s explainPanelState) string {
+	switch s {
+	case explainConfirming:
+		return "y send · n/esc cancel"
+	case explainLoading:
+		return "esc cancel"
+	case explainShown, explainErrored:
+		return "↑↓/jk scroll · esc dismiss"
+	default:
+		return helpText
+	}
 }
 
 func variantLetter(v variant) string {
@@ -244,15 +263,23 @@ func renderReview(m model) string {
 	front := m.fieldText(card, sideQuestion)
 	back := m.fieldText(card, sideAnswer)
 
+	// The explain overlay is beside the card, not instead of it, so the card
+	// itself gets a narrower width to make room rather than being replaced.
+	cardWidth, _ := explainLayout(w)
+	if m.explainPanel == explainHidden {
+		cardWidth = w
+	}
+
 	var body string
 	switch m.variant {
 	case variantZen:
-		body = renderZen(m, card, front, back, w, h, deckName)
+		body = renderZen(m, card, front, back, cardWidth, h, deckName)
 	case variantCockpit:
-		body = renderCockpit(m, card, front, back, w, h, deckName)
+		body = renderCockpit(m, card, front, back, cardWidth, h, deckName)
 	default:
-		body = renderTicker(m, card, front, back, w, h, deckName)
+		body = renderTicker(m, card, front, back, cardWidth, h, deckName)
 	}
+	body = withExplainPanel(m, body, w, h)
 
 	return padToBottom(body, clampMin(h-2, 3)) + "\n" + statusBar(m, w)
 }
