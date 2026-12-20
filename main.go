@@ -191,7 +191,6 @@ func (m model) renderSide(card srs.Card, side reviewSide) tea.Cmd {
 		Source:  src,
 		Theme:   m.theme,
 		Cell:    m.cell,
-		WidthPx: m.width * m.cell.WidthPx, // available columns in pixels
 		Format:  render.FormatPNG,
 	}
 	return renderCmd(m.renderer, m.caps, mathKey{cardID: card.ID, side: side}, req)
