@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os/exec"
 	"testing"
 	"time"
@@ -95,5 +96,35 @@ func TestFieldTextFallsBackToSourceBeforeRender(t *testing.T) {
 	}
 	if got := m.fieldText(card, sideAnswer); got != "$ 2 x $" {
 		t.Errorf("back before render = %q, want source floor %q", got, "$ 2 x $")
+	}
+}
+
+type recordingRenderer struct{ reqs []render.Request }
+
+func (r *recordingRenderer) Render(_ context.Context, req render.Request) (render.Artifact, error) {
+	r.reqs = append(r.reqs, req)
+	return render.Artifact{Source: req.Source}, nil
+}
+
+func TestRenderRequestIsIndependentOfTerminalWidth(t *testing.T) {
+	rec := &recordingRenderer{}
+	m := testModel()
+	m.renderer = rec
+	card := srs.NewCard(1, "$ e^(i pi) + 1 = 0 $", "$ 0 $", time.Now())
+	card.FrontDialect = content.Typst
+
+	for _, w := range []int{80, 120, 200} {
+		m.width = w
+		m.cell = render.CellMetrics{WidthPx: 8, HeightPx: 17}
+		m.renderSide(card, sideQuestion)()
+	}
+
+	if len(rec.reqs) != 3 {
+		t.Fatalf("got %d requests, want 3", len(rec.reqs))
+	}
+	for _, req := range rec.reqs[1:] {
+		if req != rec.reqs[0] {
+			t.Errorf("request changed with terminal width: %+v vs %+v", req, rec.reqs[0])
+		}
 	}
 }
